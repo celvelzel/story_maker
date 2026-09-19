@@ -750,13 +750,15 @@ class KnowledgeGraph:
         kg._current_turn = data.get("turn", 0)
 
         # Rebuild nodes
-        for node_data in data.get("nodes", []):
+        for raw_node_data in data.get("nodes", []):
+            node_data = dict(raw_node_data)
             key = node_data.pop("key", "")
             if key:
                 kg.graph.add_node(key, **node_data)
 
         # Rebuild edges
-        for edge_data in data.get("edges", []):
+        for raw_edge_data in data.get("edges", []):
+            edge_data = dict(raw_edge_data)
             src = edge_data.pop("source", "")
             tgt = edge_data.pop("target", "")
             edge_key = edge_data.pop("key", 0)
