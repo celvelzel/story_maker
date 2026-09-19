@@ -4,33 +4,20 @@
 
 **[English](README.md) | [中文](README_zh.md)**
 
-StoryWeaver is an interactive text-adventure engine that combines the existing NLU/NLG/NetworkX story engine with a finite, observable single-Agent runtime. The upgrade preserves the Streamlit path and adds explicit tool contracts, confirmation-gated world writes, static-lore RAG, FastAPI/SSE boundaries, SQLAlchemy/Alembic persistence models, and a Docker Compose deployment foundation.
+StoryWeaver is an interactive text-adventure engine that keeps the existing Streamlit NLU/NLG/NetworkX experience and adds a bounded, observable single-Agent platform. The product is intentionally single-Agent; “multi-agent” in the development plan describes task coordination, not the runtime architecture.
 
-## What is implemented
+## Current upgrade scope
 
-- Finite Agent loop with a four-step default budget, total timeout, sequential tool calls, safe error objects, and explicit termination reasons.
-- Injectable OpenAI-compatible model adapter plus deterministic `FakeAgentModel` for offline tests.
-- Tool Registry with JSON Schema export, Pydantic validation, fixed risk/retry/timeout policy, and read/write separation.
-- `query_world_state` and `check_story_consistency` read tools; `update_world_state` creates a canonical proposal and never writes before confirmation.
-- NetworkX `WorldStateGateway` with bounded reads, expected-version checks, copy-then-commit writes, and rollback on failed batches.
-- Deterministic lore parsing/chunking, configuration fingerprints, hash embeddings, world/active filtering, structured insufficient evidence, citation provenance, injection flags, and an optional Qdrant adapter.
-- FastAPI endpoints for sessions, turns, traces, SSE run events, health/readiness, and one-time confirmation approval/rejection.
-- SQLAlchemy 2 models and an Alembic baseline for sessions, messages, runs, tool calls, world state, confirmations, and document versions.
-- Lightweight API requirements, Dockerfile, PostgreSQL/Qdrant/migration/API Compose services, and CI checks that do not download models.
+- Finite Agent loop with a four-step default model budget, an actual tool-call budget, total/model/tool timeouts, sequential execution, safe errors, explicit termination reasons, and structured run events.
+- Injectable OpenAI-compatible model adapter and deterministic `FakeAgentModel` for offline tests.
+- Tool Registry with stable JSON Schema, Pydantic validation, fixed permissions, retry policy, timeouts, read/write separation, and confirmation-gated world writes.
+- Transactional `WorldStateGateway` for the legacy NetworkX graph: bounded reads, expected-version checks, copy-then-commit writes, and rollback on failed batches.
+- Repository/UoW ports with in-memory and SQLAlchemy adapters for sessions, messages, runs, tool calls, world snapshots, confirmations, and document versions. Turn idempotency and confirmation state survive process restarts.
+- RAG ingestion with deterministic parsing/chunking, version states (`pending → indexing → active/failed/superseded`), checksum/config idempotency, world/active filtering, provenance citations, prompt-injection blocking, and optional deterministic reranking.
+- FastAPI endpoints for sessions, turns, traces, SSE events, confirmations, health/readiness, lore document ingestion/listing, and world-scoped lore search.
+- Alembic migrations through `0003_document_media_type`, a lightweight API image, PostgreSQL/Qdrant Compose services, and model-free CI checks.
 
-## Architecture boundary
-
-```text
-FastAPI / SSE
-      |
-Agent Runtime ---- Tool Registry ---- WorldStateGateway ---- legacy KnowledgeGraph
-      |                    |
-  Model adapter       RAG tools ---- Retriever ---- InMemory or Qdrant
-      |
-Persistence ports ---- SQLAlchemy models / Alembic
-```
-
-The KG answers “what is true in the current story”; RAG answers “what does the static setting reference say”. RAG results cannot directly mutate the KG. A write must go through `update_world_state`, pass allowlists, be confirmed, and commit against the expected world version.
+The legacy `GameEngine.process_turn()` and Streamlit path remain available. Large local models, OCR/web crawling, Redis, Multi-Agent business orchestration, production SLA claims, and unmeasured résumé metrics remain outside this upgrade.
 
 ## Quick start
 
@@ -44,16 +31,14 @@ python -m venv .venv
 # macOS/Linux: use scripts/start/start_project_prod.sh
 ```
 
-The legacy path remains available for NLU/NLG experiments and the original story UI.
-
-### Lightweight API locally
+### Lightweight API in offline mode
 
 ```bash
 python -m pip install -r requirements-api.txt
 python -m uvicorn apps.api.main:app --reload --port 8000
 ```
 
-The default app factory is an offline in-memory demo so it is safe to run without a paid model, PostgreSQL, or Qdrant. Replace the injected model/repository/vector adapters for a durable deployment.
+Without `DATABASE_URL`, the factory uses an in-memory repository and the safe local demo model. Inject `OpenAICompatibleModel`, a SQLAlchemy UoW, and a retriever when embedding the API in another service.
 
 Useful endpoints:
 
@@ -62,28 +47,57 @@ Useful endpoints:
 - `POST /api/v1/sessions/{session_id}/turns` with optional `Idempotency-Key`
 - `GET /api/v1/runs/{run_id}/events` and `/trace`
 - `POST /api/v1/confirmations/{confirmation_id}/approve` or `/reject`
+- `POST /api/v1/worlds/{world_id}/documents` using `X-Document-Id` and `X-Filename` headers
+- `GET /api/v1/worlds/{world_id}/documents` and `/lore/search?q=...`
 
-### Docker Compose foundation
+### Durable API mode
+
+Set `DATABASE_URL` to a PostgreSQL or SQLite URL, run the migration, then start Uvicorn:
+
+```bash
+$env:DATABASE_URL = "sqlite:///./storyweaver.db"  # PowerShell example
+alembic upgrade head
+python -m uvicorn apps.api.main:app --port 8000
+```
+
+The API keeps external model/vector calls outside database transactions. World writes validate the proposal hash and expected world version before one-time confirmation approval.
+
+### Docker Compose
 
 ```bash
 docker compose up --build
 ```
 
-This starts PostgreSQL, Qdrant, an Alembic migration job, and the API. Database and Qdrant data use named volumes; the API is bound to `127.0.0.1:8000` by default. Set `OPENAI_API_KEY`, `OPENAI_BASE_URL`, and `OPENAI_MODEL` only when switching from the offline model to a compatible provider. Do not commit `.env` or secrets.
+Compose starts PostgreSQL, Qdrant, an Alembic migration job, and the API. Named volumes retain database and vector data. The API is bound to `127.0.0.1:8000`; provider credentials are supplied through the environment and are not committed.
 
-## Testing
+## Architecture boundary
 
-The default pytest collection excludes only the legacy direct fastcoref smoke test when the optional package is not installed. Core Agent, RAG, API, and persistence tests use fakes and do not access the network.
+```text
+FastAPI / SSE
+      |
+Agent Runtime ---- Tool Registry ---- WorldStateGateway ---- legacy KnowledgeGraph
+      |                    |
+  Model adapter       RAG tools ---- Retriever ---- InMemory or Qdrant
+      |
+Persistence ports ---- SQLAlchemy models / Alembic
+```
+
+The KG answers “what is true in the current story”; RAG answers “what does the static setting reference say”. RAG results cannot directly mutate the KG. A write must pass allowlists, proposal hashing, expected-version validation, and user confirmation.
+
+## Testing and migrations
 
 ```bash
+# Offline platform gate
+python -m pytest tests/agent tests/retrieval tests/api tests/persistence -q
+
+# Full repository regression
 python -m pytest -q
-# lightweight platform gate
-python -m pytest tests/agent tests/retrieval tests/api -q
-# migration smoke test
+
+# Database migration smoke test
 alembic upgrade head
 ```
 
-Verified on 2026-09-19: `311 passed` for the repository test suite. This is a local regression result, not a production performance or high-concurrency claim.
+Core platform tests use fake model/embedding/repository components and do not call the network or download models. The full suite also covers the retained NLU/NLG/knowledge-graph path; its generated evaluation timestamps are not release evidence.
 
 ## Project structure
 
@@ -91,13 +105,14 @@ Verified on 2026-09-19: `311 passed` for the repository test suite. This is a lo
 story_maker/
 ├── apps/api/                  # FastAPI routes and public schemas
 ├── src/agent/                 # contracts, model adapter, registry, runtime, tools
-├── src/engine/                # legacy engine plus WorldStateGateway
-├── src/persistence/           # ports, SQLAlchemy models, DB factory
-├── src/retrieval/             # parser, chunker, embeddings, retrievers, safety
-├── alembic/                   # migration environment and initial revision
+├── src/engine/                # legacy engine and WorldStateGateway
+├── src/persistence/           # ports, SQLAlchemy models, repositories, DB factory
+├── src/retrieval/             # parser, chunker, embeddings, ingestion, retrieval, safety
+├── alembic/                   # migration environment and revisions
 ├── tests/agent/               # offline Agent contract/runtime scenarios
-├── tests/retrieval/           # deterministic RAG and safety tests
-├── tests/api/                 # FastAPI/SSE/confirmation tests
+├── tests/retrieval/           # deterministic RAG, ingestion, reranking and safety tests
+├── tests/api/                 # FastAPI/SSE/confirmation/RAG tests
+├── tests/persistence/         # in-memory and SQLite repository tests
 ├── Dockerfile
 ├── docker-compose.yml
 ├── requirements-api.txt       # lightweight API/runtime dependencies
@@ -111,4 +126,4 @@ story_maker/
 - [HTTP/SSE/trace contract](docs/api/platform-contract.md)
 - [Upgrade baseline](docs/reports/storyweaver-upgrade-baseline-2026-09-19.md)
 
-The implementation intentionally does not claim Multi-Agent orchestration, downloaded large models in Docker, OCR/web ingestion, production SLA, or unmeasured résumé metrics.
+The implementation does not claim production-grade throughput or quality numbers without a reproducible report. Any future Agent/RAG evaluation must preserve raw per-case results, model versions, configuration fingerprints, commit IDs, and latency definitions.

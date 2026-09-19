@@ -13,10 +13,11 @@ from typing import Any, Dict
 from uuid import uuid4
 
 from fastapi import FastAPI, Header, HTTPException, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, StreamingResponse
 
 from src.agent.contracts import ModelResponse, RunState, TerminationReason, utc_now
-from src.agent.model import AgentModel
+from src.agent.model import AgentModel, OpenAICompatibleModel
 from src.agent.runtime import AgentRuntime
 from src.agent.tools.base import ToolContext
 from src.agent.tools.lore_tools import lore_tool
@@ -29,6 +30,9 @@ from src.persistence.models import Base
 from src.persistence.ports import ConfirmationRecord, MessageRecord, SessionRecord, WorldStateRecord
 from src.persistence.repositories import InMemoryUnitOfWork, SqlAlchemyUnitOfWork, _MemoryState
 from src.retrieval.ingestion import LoreIngestionService
+from src.retrieval.embeddings import HashEmbedding
+from src.retrieval.qdrant_store import QdrantVectorStore
+from src.retrieval.retriever import LoreRetriever
 
 from .schemas import ConfirmationResponse, CreateSessionRequest, ErrorBody, SessionResponse, TurnRequest, TurnResponse
 
@@ -53,6 +57,43 @@ def _proposal_hash(arguments: Dict[str, Any]) -> str:
     return hashlib.sha256(json.dumps(arguments, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
 
 
+def _build_default_model() -> AgentModel:
+    api_key = os.getenv("OPENAI_API_KEY", "").strip()
+    if not api_key:
+        return LocalDemoModel()
+    try:
+        from openai import OpenAI
+        client_kwargs = {"api_key": api_key}
+        base_url = os.getenv("OPENAI_BASE_URL", "").strip()
+        if base_url:
+            client_kwargs["base_url"] = base_url
+        return OpenAICompatibleModel(OpenAI(**client_kwargs), model=os.getenv("OPENAI_MODEL", "gpt-4o-mini"))
+    except Exception:
+        # Missing optional SDK/configuration must not make the offline API
+        # unusable; the readiness endpoint still exposes the storage state.
+        return LocalDemoModel()
+
+
+def _build_default_retriever() -> LoreRetriever | None:
+    qdrant_url = os.getenv("QDRANT_URL", "").strip()
+    if not qdrant_url:
+        return None
+    try:
+        from qdrant_client import QdrantClient
+        from qdrant_client.models import Distance, VectorParams
+
+        dimension = 32
+        collection = os.getenv("QDRANT_COLLECTION", "storyweaver_lore")
+        client = QdrantClient(url=qdrant_url, timeout=5)
+        try:
+            client.get_collection(collection)
+        except Exception:
+            client.create_collection(collection_name=collection, vectors_config=VectorParams(size=dimension, distance=Distance.COSINE))
+        return LoreRetriever(QdrantVectorStore(client, collection), HashEmbedding(dimension))
+    except Exception:
+        return None
+
+
 def create_app(
     *,
     model: AgentModel | None = None,
@@ -61,6 +102,8 @@ def create_app(
     retriever: Any | None = None,
 ) -> FastAPI:
     app = FastAPI(title="StoryWeaver API", version="1.1.0")
+    model = model or _build_default_model()
+    retriever = retriever or _build_default_retriever()
     database_url = database_url or os.getenv("DATABASE_URL") or ""
     if database_url:
         engine = create_database_engine(database_url)
@@ -80,7 +123,7 @@ def create_app(
         definitions = default_world_tools()
         if retriever is not None:
             definitions.append(lore_tool())
-        return AgentRuntime(model or LocalDemoModel(), ToolRegistry(definitions))
+        return AgentRuntime(model, ToolRegistry(definitions))
 
     app.state.runtime_factory = runtime_factory
     app.state.ingestion = LoreIngestionService(retriever, app.state.uow_factory) if retriever is not None else None
@@ -92,6 +135,13 @@ def create_app(
         trace_id = request.headers.get("X-Trace-Id", f"trace_{uuid4().hex}")
         body = ErrorBody(code="http_error", message=str(exc.detail), trace_id=trace_id)
         return JSONResponse(status_code=exc.status_code, content=body.model_dump(mode="json"))
+
+    @app.exception_handler(RequestValidationError)
+    async def validation_error_handler(request: Request, exc: RequestValidationError):
+        trace_id = request.headers.get("X-Trace-Id", f"trace_{uuid4().hex}")
+        details = [{"field": ".".join(str(part) for part in item.get("loc", [])), "reason": item.get("msg", "invalid value")} for item in exc.errors()]
+        body = ErrorBody(code="validation_error", message="Request validation failed", trace_id=trace_id, details=details)
+        return JSONResponse(status_code=422, content=body.model_dump(mode="json"))
 
     @app.get("/health/live")
     async def live():

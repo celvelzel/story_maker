@@ -5,7 +5,7 @@ import pytest
 from src.agent.contracts import AgentRun, ConfirmationProposal, RunState
 from src.persistence.db import create_database_engine
 from src.persistence.models import Base
-from src.persistence.ports import ConfirmationRecord, SessionRecord, WorldStateRecord
+from src.persistence.ports import ConfirmationRecord, DocumentVersionRecord, SessionRecord, WorldStateRecord
 from src.persistence.repositories import InMemoryUnitOfWork, SqlAlchemyUnitOfWork, _MemoryState
 
 
@@ -63,3 +63,14 @@ def test_confirmation_act_once_is_atomic(uow_factory):
     with uow_factory() as uow:
         with pytest.raises(ValueError, match="only be acted once"):
             uow.confirmations.act_once("c1", status="rejected", acted_at=now)
+
+
+def test_document_repository_round_trip_and_status(uow_factory):
+    now = datetime.now(timezone.utc)
+    record = DocumentVersionRecord(version_id="v1", world_id="w1", document_id="d1", filename="lore.md", media_type="text/markdown", status="pending", checksum="c" * 64, config_fingerprint="f" * 16, created_at=now)
+    with uow_factory() as uow:
+        uow.documents.create(record)
+        uow.documents.update_status("v1", status="active")
+        uow.commit()
+    with uow_factory() as uow:
+        assert uow.documents.find_active("w1", "d1", "c" * 64, "f" * 16).version_id == "v1"

@@ -84,3 +84,11 @@ def test_api_lore_ingestion_and_search_are_world_scoped():
     result = client.get("/api/v1/worlds/world-a/lore/search", params={"q": "moon gate"}).json()
     assert result["citations"]
     assert client.get("/api/v1/worlds/world-b/lore/search", params={"q": "moon gate"}).json()["insufficient_evidence"]
+
+
+def test_api_validation_errors_use_stable_envelope():
+    client = TestClient(create_app())
+    response = client.post("/api/v1/sessions", json={"genre": ""}, headers={"X-Trace-Id": "trace-test"})
+    assert response.status_code == 422
+    assert response.json()["code"] == "validation_error"
+    assert response.json()["trace_id"] == "trace-test"
