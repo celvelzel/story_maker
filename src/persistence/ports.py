@@ -1,0 +1,105 @@
+"""Persistence DTOs and repository protocols (F03).
+
+Implementations may use PostgreSQL, SQLite or an in-memory fake, but callers only
+depend on these ports. External calls must happen outside the transaction scope.
+"""
+from __future__ import annotations
+
+from datetime import datetime
+from typing import Any, Dict, List, Optional, Protocol, Sequence
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from src.agent.contracts import AgentRun, ConfirmationProposal, ToolCall, ToolResult
+
+
+class SessionRecord(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    session_id: str
+    user_id: Optional[str] = None
+    genre: str = "fantasy"
+    world_version: int = Field(default=0, ge=0)
+    created_at: datetime
+    updated_at: datetime
+
+
+class MessageRecord(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    message_id: str
+    session_id: str
+    role: str
+    content: str
+    created_at: datetime
+    run_id: Optional[str] = None
+
+
+class ToolCallRecord(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    run_id: str
+    tool_call: ToolCall
+    result: Optional[ToolResult] = None
+    idempotency_key: Optional[str] = None
+    created_at: datetime
+
+
+class WorldStateRecord(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    session_id: str
+    version: int = Field(ge=0)
+    snapshot: Dict[str, Any]
+    updated_at: datetime
+
+
+class ConfirmationRecord(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    proposal: ConfirmationProposal
+    created_at: datetime
+    acted_at: Optional[datetime] = None
+
+
+class SessionRepository(Protocol):
+    def create(self, record: SessionRecord) -> SessionRecord: ...
+    def get(self, session_id: str) -> Optional[SessionRecord]: ...
+    def save(self, record: SessionRecord) -> SessionRecord: ...
+
+
+class MessageRepository(Protocol):
+    def append(self, record: MessageRecord) -> MessageRecord: ...
+    def recent(self, session_id: str, limit: int) -> Sequence[MessageRecord]: ...
+
+
+class RunRepository(Protocol):
+    def create(self, run: AgentRun) -> AgentRun: ...
+    def get(self, run_id: str) -> Optional[AgentRun]: ...
+    def update(self, run: AgentRun) -> AgentRun: ...
+    def find_by_idempotency(self, session_id: str, idempotency_key: str) -> Optional[AgentRun]: ...
+    def record_tool_call(self, record: ToolCallRecord) -> ToolCallRecord: ...
+
+
+class WorldStateRepository(Protocol):
+    def get(self, session_id: str) -> Optional[WorldStateRecord]: ...
+    def save(self, record: WorldStateRecord, *, expected_version: int) -> WorldStateRecord: ...
+
+
+class ConfirmationRepository(Protocol):
+    def create(self, record: ConfirmationRecord) -> ConfirmationRecord: ...
+    def get(self, confirmation_id: str) -> Optional[ConfirmationRecord]: ...
+    def act_once(self, confirmation_id: str, *, status: str, acted_at: datetime) -> ConfirmationRecord: ...
+
+
+class UnitOfWork(Protocol):
+    sessions: SessionRepository
+    messages: MessageRepository
+    runs: RunRepository
+    worlds: WorldStateRepository
+    confirmations: ConfirmationRepository
+
+    def __enter__(self) -> "UnitOfWork": ...
+    def __exit__(self, exc_type: Any, exc_value: Any, traceback: Any) -> None: ...
+    def commit(self) -> None: ...
+    def rollback(self) -> None: ...

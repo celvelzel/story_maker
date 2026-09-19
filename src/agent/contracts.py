@@ -1,0 +1,131 @@
+"""Stable, JSON-serialisable contracts shared by Agent/API/Persistence."""
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from enum import StrEnum
+from typing import Any, Dict, List, Optional
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+
+def utc_now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+class RunState(StrEnum):
+    RUNNING = "running"
+    AWAITING_CONFIRMATION = "awaiting_confirmation"
+    COMPLETED = "completed"
+    FAILED = "failed"
+    CANCELLED = "cancelled"
+
+
+class TerminationReason(StrEnum):
+    FINAL_ANSWER = "final_answer"
+    MAX_STEPS = "max_steps"
+    TOTAL_TIMEOUT = "total_timeout"
+    MODEL_ERROR = "model_error"
+    UNKNOWN_TOOL = "unknown_tool"
+    INVALID_ARGUMENTS = "invalid_arguments"
+    PERMISSION_DENIED = "permission_denied"
+    TOOL_TIMEOUT = "tool_timeout"
+    TOOL_ERROR = "tool_error"
+    CONFIRMATION_REJECTED = "confirmation_rejected"
+    CONFIRMATION_EXPIRED = "confirmation_expired"
+
+
+class AgentErrorObject(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    code: str = Field(min_length=1, max_length=80)
+    stage: str = Field(min_length=1, max_length=80)
+    message: str = Field(min_length=1, max_length=500)
+    retryable: bool = False
+    details: Dict[str, Any] = Field(default_factory=dict)
+
+
+class Usage(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    input_tokens: int = Field(default=0, ge=0)
+    output_tokens: int = Field(default=0, ge=0)
+
+
+class ModelToolCall(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    id: str = Field(min_length=1, max_length=160)
+    name: str = Field(min_length=1, max_length=120)
+    arguments_raw: str = "{}"
+
+
+class ModelResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    content: Optional[str] = None
+    tool_calls: List[ModelToolCall] = Field(default_factory=list)
+    finish_reason: Optional[str] = None
+    usage: Usage = Field(default_factory=Usage)
+    latency_ms: float = Field(default=0.0, ge=0.0)
+    supports_tools: Optional[bool] = None
+
+
+class ToolCall(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    id: str = Field(min_length=1, max_length=160)
+    name: str = Field(min_length=1, max_length=120)
+    arguments: Dict[str, Any] = Field(default_factory=dict)
+    risk_level: str = "read"
+    retryable: bool = False
+    timeout_seconds: float = Field(default=10.0, gt=0, le=300)
+
+
+class ToolResult(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    tool_call_id: str = Field(min_length=1, max_length=160)
+    name: str
+    ok: bool
+    data: Dict[str, Any] = Field(default_factory=dict)
+    error: Optional[AgentErrorObject] = None
+    elapsed_ms: float = Field(default=0.0, ge=0.0)
+
+    @field_validator("error")
+    @classmethod
+    def error_required_for_failure(cls, value: Optional[AgentErrorObject], info: Any) -> Optional[AgentErrorObject]:
+        if info.data.get("ok") is False and value is None:
+            raise ValueError("failed tool result requires error")
+        return value
+
+
+class AgentRun(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    run_id: str
+    session_id: str
+    trace_id: str
+    state: RunState = RunState.RUNNING
+    step_count: int = Field(default=0, ge=0)
+    max_steps: int = Field(default=4, ge=1, le=100)
+    started_at: datetime = Field(default_factory=utc_now)
+    deadline_at: Optional[datetime] = None
+    termination_reason: Optional[TerminationReason] = None
+    error: Optional[AgentErrorObject] = None
+
+
+class ConfirmationProposal(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    confirmation_id: str
+    run_id: str
+    session_id: str
+    tool_call_id: str
+    tool_name: str
+    canonical_arguments: Dict[str, Any]
+    proposal_hash: str = Field(min_length=16, max_length=128)
+    expected_world_version: int = Field(ge=0)
+    idempotency_key: str = Field(min_length=1, max_length=200)
+    expires_at: datetime
+    status: str = "pending"
+
