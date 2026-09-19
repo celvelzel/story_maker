@@ -11,7 +11,7 @@ from typing import Any, Dict
 from uuid import uuid4
 
 from fastapi import FastAPI, Header, HTTPException, Request
-from fastapi.responses import StreamingResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 
 from src.agent.contracts import ModelResponse, RunState
 from src.agent.model import AgentModel
@@ -46,10 +46,10 @@ def create_app(*, model: AgentModel | None = None) -> FastAPI:
     async def http_error_handler(request: Request, exc: HTTPException):
         # Keep FastAPI's public error envelope stable even for route errors.
         if isinstance(exc.detail, dict) and {"code", "message", "trace_id"}.issubset(exc.detail):
-            return __import__("fastapi").responses.JSONResponse(status_code=exc.status_code, content=exc.detail)
+            return JSONResponse(status_code=exc.status_code, content=exc.detail)
         trace_id = request.headers.get("X-Trace-Id", f"trace_{uuid4().hex}")
         body = ErrorBody(code="http_error", message=str(exc.detail), trace_id=trace_id)
-        return __import__("fastapi").responses.JSONResponse(status_code=exc.status_code, content=body.model_dump(mode="json"))
+        return JSONResponse(status_code=exc.status_code, content=body.model_dump(mode="json"))
 
     @app.get("/health/live")
     async def live():

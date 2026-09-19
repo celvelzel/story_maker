@@ -18,6 +18,10 @@ class ToolContext:
     trace_id: str = ""
     metadata: Dict[str, Any] | None = None
 
+    @property
+    def retriever(self) -> Any:
+        return (self.metadata or {}).get("retriever")
+
 
 @dataclass(frozen=True)
 class ToolDefinition:

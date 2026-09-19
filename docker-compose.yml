@@ -1,0 +1,53 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: storyweaver
+      POSTGRES_USER: storyweaver
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-storyweaver-dev-only}
+    volumes:
+      - storyweaver-postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U storyweaver -d storyweaver"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  qdrant:
+    image: qdrant/qdrant:v1.12.5
+    volumes:
+      - storyweaver-qdrant:/qdrant/storage
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://localhost:6333/readyz"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  migration:
+    build: .
+    command: ["alembic", "upgrade", "head"]
+    environment:
+      DATABASE_URL: postgresql+psycopg://storyweaver:${POSTGRES_PASSWORD:-storyweaver-dev-only}@postgres:5432/storyweaver
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  api:
+    build: .
+    environment:
+      DATABASE_URL: postgresql+psycopg://storyweaver:${POSTGRES_PASSWORD:-storyweaver-dev-only}@postgres:5432/storyweaver
+      QDRANT_URL: http://qdrant:6333
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENAI_BASE_URL: ${OPENAI_BASE_URL:-}
+      OPENAI_MODEL: ${OPENAI_MODEL:-}
+    ports:
+      - "127.0.0.1:8000:8000"
+    depends_on:
+      migration:
+        condition: service_completed_successfully
+      qdrant:
+        condition: service_healthy
+
+volumes:
+  storyweaver-postgres:
+  storyweaver-qdrant:

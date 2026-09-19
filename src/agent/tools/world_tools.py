@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from datetime import timedelta
 from typing import Any, Dict, Literal, Optional
 from uuid import uuid4
 
@@ -73,7 +74,7 @@ def update_world_state(args: UpdateWorldStateArgs, context: ToolContext) -> Tool
         confirmation_id=str(uuid4()), run_id=context.run_id, session_id=context.session_id,
         tool_call_id="pending", tool_name="update_world_state", canonical_arguments=canonical,
         proposal_hash=digest, expected_world_version=args.expected_world_version,
-        idempotency_key=args.idempotency_key, expires_at=utc_now(),
+        idempotency_key=args.idempotency_key, expires_at=utc_now() + timedelta(minutes=10),
     )
     return ToolResult(tool_call_id="pending", name="update_world_state", ok=True, data={"requires_confirmation": True, "proposal": proposal.model_dump(mode="json")})
 

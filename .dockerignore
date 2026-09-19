@@ -1,0 +1,12 @@
+.git
+.env
+.venv
+models
+training
+saves
+logs
+*.db
+__pycache__
+*.pyc
+tests
+reports
