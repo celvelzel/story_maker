@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 from enum import StrEnum
 from typing import Any, Dict, List, Optional
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 def utc_now() -> datetime:
@@ -91,12 +91,11 @@ class ToolResult(BaseModel):
     error: Optional[AgentErrorObject] = None
     elapsed_ms: float = Field(default=0.0, ge=0.0)
 
-    @field_validator("error")
-    @classmethod
-    def error_required_for_failure(cls, value: Optional[AgentErrorObject], info: Any) -> Optional[AgentErrorObject]:
-        if info.data.get("ok") is False and value is None:
+    @model_validator(mode="after")
+    def error_required_for_failure(self) -> "ToolResult":
+        if not self.ok and self.error is None:
             raise ValueError("failed tool result requires error")
-        return value
+        return self
 
 
 class AgentRun(BaseModel):
@@ -128,4 +127,3 @@ class ConfirmationProposal(BaseModel):
     idempotency_key: str = Field(min_length=1, max_length=200)
     expires_at: datetime
     status: str = "pending"
-
