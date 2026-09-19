@@ -107,6 +107,8 @@ class AgentRun(BaseModel):
     state: RunState = RunState.RUNNING
     step_count: int = Field(default=0, ge=0)
     max_steps: int = Field(default=4, ge=1, le=100)
+    idempotency_key: Optional[str] = Field(default=None, min_length=1, max_length=200)
+    response_payload: Dict[str, Any] = Field(default_factory=dict)
     started_at: datetime = Field(default_factory=utc_now)
     deadline_at: Optional[datetime] = None
     termination_reason: Optional[TerminationReason] = None

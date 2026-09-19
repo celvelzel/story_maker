@@ -51,4 +51,10 @@ class ToolRegistry:
         result = definition.handler(args, context)
         if result.tool_call_id != call.id:
             result = result.model_copy(update={"tool_call_id": call.id})
+        # Confirmation metadata is part of the result contract. Keep the
+        # nested proposal bound to the actual model call instead of the
+        # handler's placeholder ID.
+        proposal = result.data.get("proposal") if isinstance(result.data, dict) else None
+        if isinstance(proposal, dict) and proposal.get("tool_call_id") != call.id:
+            result = result.model_copy(update={"data": {**result.data, "proposal": {**proposal, "tool_call_id": call.id}}})
         return result.model_copy(update={"elapsed_ms": (time.perf_counter() - started) * 1000})
