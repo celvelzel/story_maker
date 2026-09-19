@@ -1,0 +1,61 @@
+"""World-isolated baseline retriever with structured insufficient evidence."""
+from __future__ import annotations
+
+import math
+from typing import Dict, Iterable, List, Optional, Tuple
+
+from .embeddings import HashEmbedding
+from .models import Chunk, DocumentStatus, LoreCitation, LoreContext, RetrievalResult
+from .safety import allow_in_context
+
+
+class InMemoryVectorStore:
+    def __init__(self):
+        self._items: Dict[str, Tuple[Chunk, List[float]]] = {}
+
+    def upsert(self, chunk: Chunk, vector: List[float]) -> None:
+        self._items[chunk.chunk_id] = (chunk, vector)
+
+    def search(self, *, world_id: str, query_vector: List[float], limit: int) -> List[Tuple[Chunk, float]]:
+        scored = []
+        for chunk, vector in self._items.values():
+            if chunk.world_id != world_id or chunk.status != DocumentStatus.ACTIVE:
+                continue
+            score = sum(a * b for a, b in zip(query_vector, vector))
+            scored.append((chunk, score))
+        return sorted(scored, key=lambda item: (-item[1], item[0].ordinal))[:limit]
+
+
+class LoreRetriever:
+    def __init__(self, store: InMemoryVectorStore, embedding: HashEmbedding, *, min_score: float = 0.05):
+        self.store = store
+        self.embedding = embedding
+        self.min_score = min_score
+
+    def index(self, chunks: Iterable[Chunk]) -> int:
+        count = 0
+        for chunk in chunks:
+            if chunk.embedding_dimension == 0:
+                chunk = chunk.model_copy(update={"embedding_dimension": self.embedding.dimension})
+            self.store.upsert(chunk, self.embedding.embed(chunk.text))
+            count += 1
+        return count
+
+    def search(self, query: str, *, world_id: str, top_k: int = 5, candidate_limit: int = 20) -> LoreContext:
+        query = query.strip()
+        if not query or len(query) > 2_000:
+            raise ValueError("query must contain 1-2000 characters")
+        top_k = max(1, min(top_k, 20))
+        candidate_limit = max(top_k, min(candidate_limit, 100))
+        raw = [(chunk, score) for chunk, score in self.store.search(world_id=world_id, query_vector=self.embedding.embed(query), limit=candidate_limit) if score >= self.min_score]
+        results = [RetrievalResult(chunk=chunk, vector_score=score) for chunk, score in raw[:top_k]]
+        safe_results = []
+        warnings = []
+        for result in results:
+            allowed, flags = allow_in_context(result.chunk.text)
+            if allowed:
+                safe_results.append(result)
+            else:
+                warnings.append(f"chunk {result.chunk.chunk_id} blocked: {','.join(flags)}")
+        citations = [LoreCitation(chunk_id=r.chunk.chunk_id, document_id=r.chunk.document_id, version_id=r.chunk.version_id, filename=r.chunk.filename, section=r.chunk.section, page=r.chunk.page, score=r.rerank_score if r.rerank_score is not None else r.vector_score) for r in safe_results]
+        return LoreContext(query=query, results=safe_results, citations=citations, insufficient_evidence=not bool(safe_results), warnings=warnings)
