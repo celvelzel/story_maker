@@ -28,6 +28,7 @@ from src.persistence.db import create_database_engine
 from src.persistence.models import Base
 from src.persistence.ports import ConfirmationRecord, MessageRecord, SessionRecord, WorldStateRecord
 from src.persistence.repositories import InMemoryUnitOfWork, SqlAlchemyUnitOfWork, _MemoryState
+from src.retrieval.ingestion import LoreIngestionService
 
 from .schemas import ConfirmationResponse, CreateSessionRequest, ErrorBody, SessionResponse, TurnRequest, TurnResponse
 
@@ -82,6 +83,7 @@ def create_app(
         return AgentRuntime(model or LocalDemoModel(), ToolRegistry(definitions))
 
     app.state.runtime_factory = runtime_factory
+    app.state.ingestion = LoreIngestionService(retriever, app.state.uow_factory) if retriever is not None else None
 
     @app.exception_handler(HTTPException)
     async def http_error_handler(request: Request, exc: HTTPException):
@@ -98,6 +100,41 @@ def create_app(
     @app.get("/health/ready")
     async def ready():
         return {"status": "ready", "database": app.state.storage_backend, "vector_store": "configured" if retriever else "in_memory_demo"}
+
+    @app.post("/api/v1/worlds/{world_id}/documents", status_code=201)
+    async def upload_lore_document(world_id: str, request: Request):
+        trace_id = request.headers.get("X-Trace-Id", f"trace_{uuid4().hex}")
+        if app.state.ingestion is None:
+            error("retrieval_unavailable", "Lore ingestion is not configured", trace_id, 503)
+        document_id = request.headers.get("X-Document-Id")
+        filename = request.headers.get("X-Filename")
+        media_type = request.headers.get("Content-Type", "text/plain").split(";", 1)[0].strip()
+        if not document_id or not filename:
+            error("invalid_document_metadata", "X-Document-Id and X-Filename are required", trace_id, 422)
+        if media_type not in {"text/plain", "text/markdown"}:
+            error("unsupported_media_type", "Only text/plain and text/markdown are supported by the lightweight parser", trace_id, 415)
+        outcome = app.state.ingestion.ingest(world_id=world_id, document_id=document_id, filename=filename, content=await request.body(), media_type=media_type)
+        if outcome.status.value == "failed":
+            error("document_index_failed", outcome.error or "Document indexing failed", trace_id, 422)
+        return {"version_id": outcome.version_id, "status": outcome.status.value, "chunk_count": outcome.chunk_count, "already_indexed": outcome.already_indexed}
+
+    @app.get("/api/v1/worlds/{world_id}/documents")
+    async def list_lore_documents(world_id: str):
+        with app.state.uow_factory() as uow:
+            return {"documents": [record.model_dump(mode="json") for record in uow.documents.list(world_id)]}
+
+    @app.get("/api/v1/worlds/{world_id}/lore/search")
+    async def search_lore(world_id: str, request: Request):
+        trace_id = request.headers.get("X-Trace-Id", f"trace_{uuid4().hex}")
+        if retriever is None:
+            error("retrieval_unavailable", "Lore retrieval is not configured", trace_id, 503)
+        query = request.query_params.get("q", "")
+        try:
+            top_k = int(request.query_params.get("top_k", "5"))
+            context = retriever.search(query, world_id=world_id, top_k=top_k)
+        except (TypeError, ValueError) as exc:
+            error("invalid_retrieval_query", str(exc), trace_id, 422)
+        return context.model_dump(mode="json")
 
     @app.post("/api/v1/sessions", response_model=SessionResponse, status_code=201)
     async def create_session(payload: CreateSessionRequest):

@@ -4,6 +4,7 @@ from src.retrieval.embeddings import HashEmbedding
 from src.retrieval.models import DocumentStatus
 from src.retrieval.parser import DocumentParser
 from src.retrieval.retriever import InMemoryVectorStore, LoreRetriever
+from src.retrieval.reranker import LexicalOverlapReranker
 
 
 def _retriever():
@@ -38,3 +39,15 @@ def test_context_is_bounded_and_citations_come_from_results():
     rendered = build_context(context, max_chars=100)
     assert len(rendered) <= 100
     assert all(citation.chunk_id in rendered for citation in context.citations if citation.chunk_id in rendered)
+
+
+def test_reranker_only_reorders_candidates_and_preserves_vector_score():
+    _, chunks = _retriever()
+    store = InMemoryVectorStore()
+    embedder = HashEmbedding(16)
+    for chunk in chunks:
+        store.upsert(chunk, embedder.embed(chunk.text))
+    result = LoreRetriever(store, embedder, reranker=LexicalOverlapReranker()).search("moon gate winter", world_id="world-a", top_k=2)
+    assert result.results
+    assert all(item.vector_score is not None for item in result.results)
+    assert all(item.rerank_score is not None for item in result.results)

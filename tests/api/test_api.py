@@ -3,6 +3,8 @@ from fastapi.testclient import TestClient
 from src.agent.contracts import ModelResponse, ModelToolCall
 from src.agent.model import FakeAgentModel
 from apps.api.main import create_app
+from src.retrieval.embeddings import HashEmbedding
+from src.retrieval.retriever import InMemoryVectorStore, LoreRetriever
 
 
 def test_health_session_turn_and_sse():
@@ -67,3 +69,18 @@ def test_api_confirmation_survives_restart_and_validates_once(tmp_path):
     assert approved["world_version"] == 1
     assert restarted.get(f"/api/v1/sessions/{session['session_id']}").json()["world_version"] == 1
     assert restarted.post(f"/api/v1/confirmations/{confirmation_id}/approve").status_code == 409
+
+
+def test_api_lore_ingestion_and_search_are_world_scoped():
+    retriever = LoreRetriever(InMemoryVectorStore(), HashEmbedding(16))
+    client = TestClient(create_app(retriever=retriever))
+    uploaded = client.post(
+        "/api/v1/worlds/world-a/documents",
+        content=b"# Rules\nThe moon gate opens in winter.",
+        headers={"X-Document-Id": "rules", "X-Filename": "rules.md", "Content-Type": "text/markdown"},
+    )
+    assert uploaded.status_code == 201
+    assert client.get("/api/v1/worlds/world-a/documents").json()["documents"][0]["status"] == "active"
+    result = client.get("/api/v1/worlds/world-a/lore/search", params={"q": "moon gate"}).json()
+    assert result["citations"]
+    assert client.get("/api/v1/worlds/world-b/lore/search", params={"q": "moon gate"}).json()["insufficient_evidence"]

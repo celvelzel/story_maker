@@ -19,6 +19,7 @@ from src.agent.contracts import AgentRun, ConfirmationProposal, ToolCall, ToolRe
 from .models import (
     AgentRunModel,
     ConfirmationModel,
+    DocumentModel,
     MessageModel,
     SessionModel,
     ToolCallModel,
@@ -26,6 +27,7 @@ from .models import (
 )
 from .ports import (
     ConfirmationRecord,
+    DocumentVersionRecord,
     MessageRecord,
     SessionRecord,
     ToolCallRecord,
@@ -43,6 +45,7 @@ class _MemoryState:
         self.tool_calls: Dict[str, ToolCallRecord] = {}
         self.worlds: Dict[str, WorldStateRecord] = {}
         self.confirmations: Dict[str, ConfirmationRecord] = {}
+        self.documents: Dict[str, DocumentVersionRecord] = {}
 
 
 class _MemorySessions:
@@ -169,6 +172,43 @@ class _MemoryConfirmations:
             return acted.model_copy(deep=True)
 
 
+class _MemoryDocuments:
+    def __init__(self, state: _MemoryState):
+        self.state = state
+
+    def create(self, record: DocumentVersionRecord) -> DocumentVersionRecord:
+        with self.state.lock:
+            if record.version_id in self.state.documents:
+                raise ValueError("document version already exists")
+            self.state.documents[record.version_id] = record.model_copy(deep=True)
+            return record.model_copy(deep=True)
+
+    def get(self, version_id: str) -> Optional[DocumentVersionRecord]:
+        with self.state.lock:
+            record = self.state.documents.get(version_id)
+            return record.model_copy(deep=True) if record else None
+
+    def find_active(self, world_id: str, document_id: str, checksum: str, config_fingerprint: str) -> Optional[DocumentVersionRecord]:
+        with self.state.lock:
+            for record in self.state.documents.values():
+                if (record.world_id, record.document_id, record.checksum, record.config_fingerprint, record.status) == (world_id, document_id, checksum, config_fingerprint, "active"):
+                    return record.model_copy(deep=True)
+        return None
+
+    def list(self, world_id: str):
+        with self.state.lock:
+            return [record.model_copy(deep=True) for record in self.state.documents.values() if record.world_id == world_id]
+
+    def update_status(self, version_id: str, *, status: str, error: Optional[str] = None) -> DocumentVersionRecord:
+        with self.state.lock:
+            record = self.state.documents.get(version_id)
+            if record is None:
+                raise ValueError("document version not found")
+            updated = record.model_copy(update={"status": status, "error": error})
+            self.state.documents[version_id] = updated
+            return updated.model_copy(deep=True)
+
+
 class InMemoryUnitOfWork:
     """Shared in-memory repositories with atomic check/update operations."""
 
@@ -179,6 +219,7 @@ class InMemoryUnitOfWork:
         self.runs = _MemoryRuns(state)
         self.worlds = _MemoryWorlds(state)
         self.confirmations = _MemoryConfirmations(state)
+        self.documents = _MemoryDocuments(state)
 
     def __enter__(self) -> "InMemoryUnitOfWork":
         return self
@@ -330,6 +371,41 @@ class _SqlConfirmations:
         return _confirmation_record(row)
 
 
+def _document_record(row: DocumentModel) -> DocumentVersionRecord:
+    return DocumentVersionRecord(version_id=row.version_id, world_id=row.world_id, document_id=row.document_id, filename=row.filename, media_type=row.media_type, status=row.status, checksum=row.checksum, config_fingerprint=row.config_fingerprint, error=row.error, created_at=row.created_at)
+
+
+class _SqlDocuments:
+    def __init__(self, db: Session):
+        self.db = db
+
+    def create(self, record: DocumentVersionRecord) -> DocumentVersionRecord:
+        self.db.add(DocumentModel(**record.model_dump()))
+        self.db.flush()
+        return record
+
+    def get(self, version_id: str) -> Optional[DocumentVersionRecord]:
+        row = self.db.get(DocumentModel, version_id)
+        return _document_record(row) if row else None
+
+    def find_active(self, world_id: str, document_id: str, checksum: str, config_fingerprint: str) -> Optional[DocumentVersionRecord]:
+        row = self.db.scalar(select(DocumentModel).where(DocumentModel.world_id == world_id, DocumentModel.document_id == document_id, DocumentModel.checksum == checksum, DocumentModel.config_fingerprint == config_fingerprint, DocumentModel.status == "active"))
+        return _document_record(row) if row else None
+
+    def list(self, world_id: str):
+        rows = self.db.scalars(select(DocumentModel).where(DocumentModel.world_id == world_id).order_by(DocumentModel.created_at.desc())).all()
+        return [_document_record(row) for row in rows]
+
+    def update_status(self, version_id: str, *, status: str, error: Optional[str] = None) -> DocumentVersionRecord:
+        row = self.db.get(DocumentModel, version_id)
+        if row is None:
+            raise ValueError("document version not found")
+        row.status = status
+        row.error = error
+        self.db.flush()
+        return _document_record(row)
+
+
 class SqlAlchemyUnitOfWork:
     def __init__(self, engine: Any):
         self._session_factory = sessionmaker(bind=engine, expire_on_commit=False, class_=Session)
@@ -342,6 +418,7 @@ class SqlAlchemyUnitOfWork:
         self.runs = _SqlRuns(self.db)
         self.worlds = _SqlWorlds(self.db)
         self.confirmations = _SqlConfirmations(self.db)
+        self.documents = _SqlDocuments(self.db)
         return self
 
     def __exit__(self, exc_type: Any, exc_value: Any, traceback: Any) -> None:
@@ -359,4 +436,3 @@ class SqlAlchemyUnitOfWork:
     def rollback(self) -> None:
         if self.db is not None:
             self.db.rollback()
-

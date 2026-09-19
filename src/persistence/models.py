@@ -82,6 +82,7 @@ class DocumentModel(Base):
     world_id: Mapped[str] = mapped_column(String(80), index=True)
     document_id: Mapped[str] = mapped_column(String(80), index=True)
     filename: Mapped[str] = mapped_column(String(255))
+    media_type: Mapped[str] = mapped_column(String(120), default="text/plain")
     status: Mapped[str] = mapped_column(String(30))
     checksum: Mapped[str] = mapped_column(String(128))
     config_fingerprint: Mapped[str] = mapped_column(String(64))

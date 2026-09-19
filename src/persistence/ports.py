@@ -62,6 +62,21 @@ class ConfirmationRecord(BaseModel):
     acted_at: Optional[datetime] = None
 
 
+class DocumentVersionRecord(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    version_id: str
+    world_id: str
+    document_id: str
+    filename: str
+    media_type: str
+    status: str
+    checksum: str
+    config_fingerprint: str
+    error: Optional[str] = None
+    created_at: datetime
+
+
 class SessionRepository(Protocol):
     def create(self, record: SessionRecord) -> SessionRecord: ...
     def get(self, session_id: str) -> Optional[SessionRecord]: ...
@@ -92,12 +107,21 @@ class ConfirmationRepository(Protocol):
     def act_once(self, confirmation_id: str, *, status: str, acted_at: datetime) -> ConfirmationRecord: ...
 
 
+class DocumentRepository(Protocol):
+    def create(self, record: DocumentVersionRecord) -> DocumentVersionRecord: ...
+    def get(self, version_id: str) -> Optional[DocumentVersionRecord]: ...
+    def find_active(self, world_id: str, document_id: str, checksum: str, config_fingerprint: str) -> Optional[DocumentVersionRecord]: ...
+    def list(self, world_id: str) -> Sequence[DocumentVersionRecord]: ...
+    def update_status(self, version_id: str, *, status: str, error: Optional[str] = None) -> DocumentVersionRecord: ...
+
+
 class UnitOfWork(Protocol):
     sessions: SessionRepository
     messages: MessageRepository
     runs: RunRepository
     worlds: WorldStateRepository
     confirmations: ConfirmationRepository
+    documents: DocumentRepository
 
     def __enter__(self) -> "UnitOfWork": ...
     def __exit__(self, exc_type: Any, exc_value: Any, traceback: Any) -> None: ...

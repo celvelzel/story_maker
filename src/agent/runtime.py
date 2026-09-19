@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 from typing import Any, Dict, List, Sequence
 from uuid import uuid4
 
-from .contracts import AgentRun, ModelResponse, RunState, TerminationReason, ToolCall, ToolResult
+from .contracts import AgentRun, ModelResponse, RunState, TerminationReason, ToolCall, ToolResult, utc_now
 from .errors import AgentError
 from .model import AgentModel
 from .policies import PolicyContext
@@ -48,19 +48,19 @@ class AgentRuntime:
         started = time.monotonic()
         messages: List[Dict[str, str]] = list(recent_messages) + [{"role": "user", "content": user_input}]
         results: List[ToolResult] = []
-        events: List[Dict[str, Any]] = [{"event": "run_started", "run_id": run.run_id, "trace_id": run.trace_id}]
+        events: List[Dict[str, Any]] = [self._event(run, "run_started")]
         tool_calls_used = 0
         for _ in range(self.max_steps):
             remaining = self.total_timeout_seconds - (time.monotonic() - started)
             if remaining <= 0:
                 run.state = RunState.FAILED
                 run.termination_reason = TerminationReason.TOTAL_TIMEOUT
-                events.append({"event": "failed", "reason": run.termination_reason.value})
+                events.append(self._event(run, "failed", reason=run.termination_reason.value))
                 return RuntimeResult(run, tool_results=results, events=events)
             run.step_count += 1
             try:
                 response = self._call_with_timeout(self.model.complete, (messages, self.registry.schemas()), {}, remaining)
-                events.append({"event": "stage", "stage": "model_completed", "step": run.step_count})
+                events.append(self._event(run, "stage", stage="model_completed", step=run.step_count))
             except FutureTimeoutError:
                 return self._failed(run, TerminationReason.TOTAL_TIMEOUT, AgentError("total_timeout", "model_call", "Model call exceeded the run deadline"), results, events)
             except AgentError as exc:
@@ -70,7 +70,7 @@ class AgentRuntime:
             if response.content and not response.tool_calls:
                 run.state = RunState.COMPLETED
                 run.termination_reason = TerminationReason.FINAL_ANSWER
-                events.append({"event": "completed", "reason": run.termination_reason.value})
+                events.append(self._event(run, "completed", reason=run.termination_reason.value))
                 return RuntimeResult(run, text=response.content, tool_results=results, events=events)
             if not response.tool_calls:
                 return self._failed(run, TerminationReason.MODEL_ERROR, AgentError("missing_final_text", "model_call", "Model returned neither text nor tools"), results, events)
@@ -79,6 +79,7 @@ class AgentRuntime:
                     return self._failed(run, TerminationReason.MAX_STEPS, AgentError("max_steps", "runtime", "Maximum Agent tool calls exceeded"), results, events)
                 tool_calls_used += 1
                 try:
+                    events.append(self._event(run, "tool_proposed", tool=model_call.name, tool_call_id=model_call.id))
                     definition = self.registry.get(model_call.name)
                     arguments = json.loads(model_call.arguments_raw or "{}")
                     if not isinstance(arguments, dict):
@@ -90,10 +91,10 @@ class AgentRuntime:
                     timeout = min(definition.timeout_seconds, remaining)
                     result = self._call_with_timeout(self.registry.execute, (call, tool_context, self.policy), {}, timeout)
                     results.append(result)
-                    events.append({"event": "tool_result", "tool": call.name, "tool_call_id": call.id, "ok": result.ok, "elapsed_ms": result.elapsed_ms})
+                    events.append(self._event(run, "tool_result", tool=call.name, tool_call_id=call.id, ok=result.ok, elapsed_ms=result.elapsed_ms))
                     if definition.requires_confirmation and result.ok:
                         run.state = RunState.AWAITING_CONFIRMATION
-                        events.append({"event": "confirmation_required", "confirmation_id": result.data.get("proposal", {}).get("confirmation_id")})
+                        events.append(self._event(run, "confirmation_required", confirmation_id=result.data.get("proposal", {}).get("confirmation_id")))
                         return RuntimeResult(run, tool_results=results, confirmation=result.data.get("proposal"), events=events)
                     messages.append({"role": "tool", "content": result.model_dump_json()})
                 except json.JSONDecodeError as exc:
@@ -112,8 +113,20 @@ class AgentRuntime:
         run.state = RunState.FAILED
         run.termination_reason = TerminationReason.MAX_STEPS
         run.error = AgentError("max_steps", "runtime", "Maximum Agent steps exceeded").as_contract()
-        events.append({"event": "failed", "reason": run.termination_reason.value})
+        events.append(self._event(run, "failed", reason=run.termination_reason.value))
         return RuntimeResult(run, tool_results=results, events=events)
+
+    @staticmethod
+    def _event(run: AgentRun, name: str, **payload: Any) -> Dict[str, Any]:
+        return {
+            "event_id": str(uuid4()),
+            "event": name,
+            "run_id": run.run_id,
+            "trace_id": run.trace_id,
+            "created_at": utc_now().isoformat(),
+            "data": payload,
+            **payload,
+        }
 
     @staticmethod
     def _call_with_timeout(function: Any, args: tuple[Any, ...], kwargs: Dict[str, Any], timeout: float) -> Any:
@@ -129,5 +142,5 @@ class AgentRuntime:
         run.state = RunState.FAILED
         run.termination_reason = reason
         run.error = error.as_contract()
-        events.append({"event": "failed", "reason": reason.value, "error": run.error.model_dump(mode="json")})
+        events.append(AgentRuntime._event(run, "failed", reason=reason.value, error=run.error.model_dump(mode="json")))
         return RuntimeResult(run, tool_results=results, events=events)

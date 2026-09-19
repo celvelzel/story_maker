@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import math
-from typing import Dict, Iterable, List, Optional, Tuple
+from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 from .embeddings import HashEmbedding
 from .models import Chunk, DocumentStatus, LoreCitation, LoreContext, RetrievalResult
@@ -16,6 +16,9 @@ class InMemoryVectorStore:
     def upsert(self, chunk: Chunk, vector: List[float]) -> None:
         self._items[chunk.chunk_id] = (chunk, vector)
 
+    def delete_version(self, version_id: str) -> None:
+        self._items = {chunk_id: item for chunk_id, item in self._items.items() if item[0].version_id != version_id}
+
     def search(self, *, world_id: str, query_vector: List[float], limit: int) -> List[Tuple[Chunk, float]]:
         scored = []
         for chunk, vector in self._items.values():
@@ -27,10 +30,11 @@ class InMemoryVectorStore:
 
 
 class LoreRetriever:
-    def __init__(self, store: InMemoryVectorStore, embedding: HashEmbedding, *, min_score: float = 0.05):
+    def __init__(self, store: Any, embedding: HashEmbedding, *, min_score: float = 0.05, reranker: Any | None = None):
         self.store = store
         self.embedding = embedding
         self.min_score = min_score
+        self.reranker = reranker
 
     def index(self, chunks: Iterable[Chunk]) -> int:
         count = 0
@@ -41,6 +45,11 @@ class LoreRetriever:
             count += 1
         return count
 
+    def remove_version(self, version_id: str) -> None:
+        delete = getattr(self.store, "delete_version", None)
+        if delete is not None:
+            delete(version_id)
+
     def search(self, query: str, *, world_id: str, top_k: int = 5, candidate_limit: int = 20) -> LoreContext:
         query = query.strip()
         if not query or len(query) > 2_000:
@@ -48,9 +57,22 @@ class LoreRetriever:
         top_k = max(1, min(top_k, 20))
         candidate_limit = max(top_k, min(candidate_limit, 100))
         raw = [(chunk, score) for chunk, score in self.store.search(world_id=world_id, query_vector=self.embedding.embed(query), limit=candidate_limit) if score >= self.min_score]
-        results = [RetrievalResult(chunk=chunk, vector_score=score) for chunk, score in raw[:top_k]]
-        safe_results = []
+        candidates = raw[:candidate_limit]
         warnings = []
+        if self.reranker is not None and candidates:
+            try:
+                values = list(self.reranker.rerank(query, [chunk.text for chunk, _ in candidates]))
+                if len(values) != len(candidates):
+                    raise ValueError("reranker returned an invalid score count")
+                candidates = sorted(zip(candidates, values), key=lambda item: (-item[1], -item[0][1], item[0][0].ordinal))
+                ranked = [(item[0][0], item[0][1], item[1]) for item in candidates[:top_k]]
+            except Exception:
+                warnings.append("reranker_failed_using_vector_order")
+                ranked = [(chunk, score, None) for chunk, score in candidates[:top_k]]
+        else:
+            ranked = [(chunk, score, None) for chunk, score in candidates[:top_k]]
+        results = [RetrievalResult(chunk=chunk, vector_score=score, rerank_score=rerank_score) for chunk, score, rerank_score in ranked]
+        safe_results = []
         for result in results:
             allowed, flags = allow_in_context(result.chunk.text)
             if allowed:

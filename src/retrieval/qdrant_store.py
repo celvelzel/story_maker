@@ -20,6 +20,10 @@ class QdrantVectorStore:
         from qdrant_client.models import PointStruct
         self.client.upsert(collection_name=self.collection_name, points=[PointStruct(id=self.point_id(chunk), vector=vector, payload=chunk.model_dump(mode="json"))])
 
+    def delete_version(self, version_id: str) -> None:
+        from qdrant_client.models import FieldCondition, Filter, MatchValue
+        self.client.delete(collection_name=self.collection_name, points_selector=Filter(must=[FieldCondition(key="version_id", match=MatchValue(value=version_id))]))
+
     def search(self, *, world_id: str, query_vector: List[float], limit: int) -> List[Tuple[Chunk, float]]:
         from qdrant_client.models import FieldCondition, Filter, MatchValue
         hits = self.client.search(collection_name=self.collection_name, query_vector=query_vector, query_filter=Filter(must=[FieldCondition(key="world_id", match=MatchValue(value=world_id)), FieldCondition(key="status", match=MatchValue(value="active"))]), limit=limit)
