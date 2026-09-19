@@ -1,126 +1,114 @@
-# StoryWeaver: AI Text Adventure Engine (NLU + LLM + Knowledge Graph)
+# StoryWeaver: bounded Agent runtime for interactive fiction
 
-> **Last Updated**: 2026-04-24
+> Last updated: 2026-09-19
 
 **[English](README.md) | [中文](README_zh.md)**
 
-StoryWeaver is a Streamlit-based interactive text adventure engine that combines local NLU, LLM generation, and a dynamic knowledge graph to keep narrative state consistent across turns.
+StoryWeaver is an interactive text-adventure engine that combines the existing NLU/NLG/NetworkX story engine with a finite, observable single-Agent runtime. The upgrade preserves the Streamlit path and adds explicit tool contracts, confirmation-gated world writes, static-lore RAG, FastAPI/SSE boundaries, SQLAlchemy/Alembic persistence models, and a Docker Compose deployment foundation.
 
-## Highlights
+## What is implemented
 
-- Hybrid NLG routing (`NLG_MODE=local|api|hybrid`) for quality/cost/latency trade-offs.
-- Runtime session persistence (`runtime_session.json`) with active-state restore logic.
-- Knowledge graph extraction + conflict detection + layered summary mode.
-- Evaluation toolkit: automated metrics, KG on/off benchmark, LLM-as-judge, tri-config comparison docs.
+- Finite Agent loop with a four-step default budget, total timeout, sequential tool calls, safe error objects, and explicit termination reasons.
+- Injectable OpenAI-compatible model adapter plus deterministic `FakeAgentModel` for offline tests.
+- Tool Registry with JSON Schema export, Pydantic validation, fixed risk/retry/timeout policy, and read/write separation.
+- `query_world_state` and `check_story_consistency` read tools; `update_world_state` creates a canonical proposal and never writes before confirmation.
+- NetworkX `WorldStateGateway` with bounded reads, expected-version checks, copy-then-commit writes, and rollback on failed batches.
+- Deterministic lore parsing/chunking, configuration fingerprints, hash embeddings, world/active filtering, structured insufficient evidence, citation provenance, injection flags, and an optional Qdrant adapter.
+- FastAPI endpoints for sessions, turns, traces, SSE run events, health/readiness, and one-time confirmation approval/rejection.
+- SQLAlchemy 2 models and an Alembic baseline for sessions, messages, runs, tool calls, world state, confirmations, and document versions.
+- Lightweight API requirements, Dockerfile, PostgreSQL/Qdrant/migration/API Compose services, and CI checks that do not download models.
 
-## Quick Start
+## Architecture boundary
 
-### 1) Environment
+```text
+FastAPI / SSE
+      |
+Agent Runtime ---- Tool Registry ---- WorldStateGateway ---- legacy KnowledgeGraph
+      |                    |
+  Model adapter       RAG tools ---- Retriever ---- InMemory or Qdrant
+      |
+Persistence ports ---- SQLAlchemy models / Alembic
+```
+
+The KG answers “what is true in the current story”; RAG answers “what does the static setting reference say”. RAG results cannot directly mutate the KG. A write must go through `update_world_state`, pass allowlists, be confirmed, and commit against the expected world version.
+
+## Quick start
+
+### Existing Streamlit experience
 
 ```bash
 python -m venv .venv
 # Windows
 .venv\Scripts\python -m pip install -r requirements.txt
-# macOS/Linux
-.venv/bin/python -m pip install -r requirements.txt
+.venv\Scripts\python app.py
+# macOS/Linux: use scripts/start/start_project_prod.sh
 ```
 
-### 2) Configure `.env`
+The legacy path remains available for NLU/NLG experiments and the original story UI.
 
-At minimum:
+### Lightweight API locally
 
-```env
-OPENAI_API_KEY=your_key
-OPENAI_BASE_URL=https://api.openai.com/v1
-OPENAI_MODEL=mimo-v2-flash
+```bash
+python -m pip install -r requirements-api.txt
+python -m uvicorn apps.api.main:app --reload --port 8000
 ```
 
-Optional key switches used in current codebase:
+The default app factory is an offline in-memory demo so it is safe to run without a paid model, PostgreSQL, or Qdrant. Replace the injected model/repository/vector adapters for a durable deployment.
 
-- `NLG_MODE` (`hybrid` by default)
-- `MIMO_API_KEY`, `MIMO_BASE_URL`, `MIMO_MODEL`
-- `EVAL_LLM_API_KEY`, `EVAL_LLM_BASE_URL`, `EVAL_LLM_MODEL`
-- `KG_SUMMARY_MODE`, `KG_EXTRACTION_MODE`, `KG_IMPORTANCE_MODE`
+Useful endpoints:
 
-### 3) Launch
+- `GET /health/live` and `GET /health/ready`
+- `POST /api/v1/sessions`
+- `POST /api/v1/sessions/{session_id}/turns` with optional `Idempotency-Key`
+- `GET /api/v1/runs/{run_id}/events` and `/trace`
+- `POST /api/v1/confirmations/{confirmation_id}/approve` or `/reject`
 
-- Windows: `scripts/start/start_project_prod.bat`
-- macOS/Linux: `scripts/start/start_project_prod.sh`
+### Docker Compose foundation
 
-Root-level `start_project_prod.bat/.sh` are convenience wrappers/copies.
+```bash
+docker compose up --build
+```
 
-## Turn Pipeline
+This starts PostgreSQL, Qdrant, an Alembic migration job, and the API. Database and Qdrant data use named volumes; the API is bound to `127.0.0.1:8000` by default. Set `OPENAI_API_KEY`, `OPENAI_BASE_URL`, and `OPENAI_MODEL` only when switching from the offline model to a compatible provider. Do not commit `.env` or secrets.
 
-1. Coreference resolution (fastcoref when available; rule fallback otherwise)
-2. Intent classification (DistilBERT + fallback)
-3. Entity extraction (spaCy + heuristics)
-4. Story continuation generation
-5. Relation extraction and KG update
-6. Conflict detection and state reconciliation
-7. Option generation (3 choices + risk labels)
+## Testing
 
-## Project Structure
+The default pytest collection excludes only the legacy direct fastcoref smoke test when the optional package is not installed. Core Agent, RAG, API, and persistence tests use fakes and do not access the network.
+
+```bash
+python -m pytest -q
+# lightweight platform gate
+python -m pytest tests/agent tests/retrieval tests/api -q
+# migration smoke test
+alembic upgrade head
+```
+
+Verified on 2026-09-19: `311 passed` for the repository test suite. This is a local regression result, not a production performance or high-concurrency claim.
+
+## Project structure
 
 ```text
 story_maker/
-├── app.py
-├── config.py
-├── src/
-│   ├── engine/              # game loop, runtime_session, state
-│   ├── nlu/                 # intent/entity/coreference/sentiment
-│   ├── nlg/                 # story/option generation + prompts
-│   ├── knowledge_graph/     # graph/relation/conflict/visualizer
-│   ├── evaluation/          # metrics + LLM judge
-│   ├── ui/                  # Streamlit sections + state management
-│   └── utils/
-├── scripts/
-│   ├── start/               # production/startup scripts
-│   ├── eval/                # evaluation runners
-│   ├── inference/           # local inference utilities
-│   ├── data/                # dataset utilities
-│   └── quantize/
-├── training/
-├── tests/
-├── docs/
-├── reports/                 # standalone comparison/eval/hybrid reports
-├── models/
-├── config/
-└── lib/
+├── apps/api/                  # FastAPI routes and public schemas
+├── src/agent/                 # contracts, model adapter, registry, runtime, tools
+├── src/engine/                # legacy engine plus WorldStateGateway
+├── src/persistence/           # ports, SQLAlchemy models, DB factory
+├── src/retrieval/             # parser, chunker, embeddings, retrievers, safety
+├── alembic/                   # migration environment and initial revision
+├── tests/agent/               # offline Agent contract/runtime scenarios
+├── tests/retrieval/           # deterministic RAG and safety tests
+├── tests/api/                 # FastAPI/SSE/confirmation tests
+├── Dockerfile
+├── docker-compose.yml
+├── requirements-api.txt       # lightweight API/runtime dependencies
+└── requirements.txt           # existing NLU/Streamlit/ML environment
 ```
 
-## Testing & Evaluation
+## Upgrade design documents
 
-```bash
-# unit/integration
-pytest tests/ -v
+- [Agent platform architecture](docs/design/agent-platform-architecture.md)
+- [RAG architecture and payload contract](docs/design/rag-architecture.md)
+- [HTTP/SSE/trace contract](docs/api/platform-contract.md)
+- [Upgrade baseline](docs/reports/storyweaver-upgrade-baseline-2026-09-19.md)
 
-# automated evaluation
-python scripts/eval/run_automated_eval.py
-
-# KG on/off benchmark
-python scripts/eval/run_kg_on_off_benchmark.py
-```
-
-## Documentation Index
-
-- Main docs hub: [docs/README.md](docs/README.md)
-- Guides: [docs/guides/README.md](docs/guides/README.md)
-- API reference: [docs/api/API_REFERENCE.md](docs/api/API_REFERENCE.md)
-- Design docs: [docs/design/README.md](docs/design/README.md)
-- Fixes/troubleshooting: [docs/fixes/README.md](docs/fixes/README.md)
-- Reports index: [docs/reports/README.md](docs/reports/README.md)
-
-## Recent Additions (from Git History)
-
-- Tri-config evaluation documentation (local vs API vs hybrid).
-- Runtime restore robustness and active-session lifecycle handling.
-- Hybrid NLG routing and evaluation model decoupling.
-- Enhanced docs/report organization and deployment script cleanup.
-
-## Tech Stack
-
-- **Frontend**: Streamlit
-- **NLU**: DistilBERT, spaCy, fastcoref (with fallback)
-- **NLG**: OpenAI-compatible APIs + local model path
-- **Knowledge Graph**: NetworkX + PyVis
-- **Evaluation**: Distinct-n, Self-BLEU, LLM-as-judge
+The implementation intentionally does not claim Multi-Agent orchestration, downloaded large models in Docker, OCR/web ingestion, production SLA, or unmeasured résumé metrics.
