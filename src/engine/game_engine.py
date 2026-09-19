@@ -68,7 +68,7 @@ class GameEngine:
         self,
         genre: str = "fantasy",
         intent_model_path: Optional[str] = None,
-        auto_load_nlu: bool = False,
+        auto_load_nlu: bool = True,
         conflict_resolution: Optional[str] = None,
         extraction_mode: Optional[str] = None,
         importance_mode: Optional[str] = None,
@@ -80,7 +80,7 @@ class GameEngine:
         参数:
             genre: 故事类型（如 "fantasy", "sci-fi"）
             intent_model_path: 意图分类模型路径（可选）
-            auto_load_nlu: 是否自动加载 NLU 组件（默认懒加载，首次 process_turn 时加载）
+            auto_load_nlu: 是否自动加载 NLU 组件（默认自动加载；传 False 可延迟到首次 process_turn）
             conflict_resolution: 冲突解决策略（可选，使用配置默认值）
             extraction_mode: 关系提取模式（可选）
             importance_mode: 重要性计算模式（可选）
