@@ -18,6 +18,7 @@ from src.agent.tools.base import LoreSearch, ToolContext
 from src.engine.world_state_service import WorldStateGateway
 from src.persistence.ports import ConfirmationRecord, DuplicateIdempotencyKey, MessageRecord, SessionRecord, UnitOfWork
 
+from .audit import audit_records
 from .errors import ApplicationError
 from .world import record_from_world, world_from_record
 
@@ -186,6 +187,8 @@ class SessionService:
                     )
                 if result.confirmation:
                     uow.confirmations.create(ConfirmationRecord(proposal=result.confirmation, created_at=now))
+                for record in audit_records(result.run.run_id, result.tool_attempts):
+                    uow.runs.record_tool_call(record)
                 uow.commit()
         except DuplicateIdempotencyKey as exc:
             # Another request committed the same key while this one ran.

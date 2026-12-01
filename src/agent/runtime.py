@@ -5,15 +5,34 @@ import json
 import time
 from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeoutError
 from dataclasses import dataclass, field
+from datetime import datetime
 from typing import Any, Dict, List, Sequence
 from uuid import uuid4
 
-from .contracts import AgentRun, ModelResponse, RunState, TerminationReason, ToolCall, ToolResult, utc_now
+from .contracts import AgentErrorObject, AgentRun, ModelResponse, RunState, TerminationReason, ToolCall, ToolResult, utc_now
 from .errors import AgentError
 from .model import AgentModel
 from .policies import PolicyContext
 from .tools.base import ToolContext
 from .tools.registry import ToolRegistry
+
+
+@dataclass
+class ToolAttempt:
+    """Audit metadata for one proposed call, identified by its runtime event."""
+
+    call_id: str
+    created_at: datetime
+    name: str = "<unknown>"
+    risk_level: str = "unknown"
+    argument_names: tuple[str, ...] = ()
+    outcome: dict[str, Any] | None = None
+
+    def finish(self, *, ok: bool, elapsed_ms: float | None = None, error: AgentError | AgentErrorObject | None = None) -> None:
+        summary: dict[str, Any] = {"ok": ok, "elapsed_ms": elapsed_ms}
+        if error is not None:
+            summary["error"] = {"code": error.code, "stage": error.stage, "retryable": error.retryable}
+        self.outcome = summary
 
 
 @dataclass
@@ -23,6 +42,7 @@ class RuntimeResult:
     tool_results: List[ToolResult] = field(default_factory=list)
     confirmation: Dict[str, Any] | None = None
     events: List[Dict[str, Any]] = field(default_factory=list)
+    tool_attempts: List[ToolAttempt] = field(default_factory=list)
 
 
 class AgentRuntime:
@@ -47,8 +67,8 @@ class AgentRuntime:
         run = AgentRun(run_id=tool_context.run_id or str(uuid4()), session_id=session_id, trace_id=tool_context.trace_id or str(uuid4()), max_steps=self.max_steps)
         started = time.monotonic()
         messages: List[Dict[str, str]] = list(recent_messages) + [{"role": "user", "content": user_input}]
-        results: List[ToolResult] = []
-        events: List[Dict[str, Any]] = [self._event(run, "run_started")]
+        outcome = RuntimeResult(run, events=[self._event(run, "run_started")])
+        events = outcome.events
         tool_calls_used = 0
         for _ in range(self.max_steps):
             remaining = self.total_timeout_seconds - (time.monotonic() - started)
@@ -56,65 +76,74 @@ class AgentRuntime:
                 run.state = RunState.FAILED
                 run.termination_reason = TerminationReason.TOTAL_TIMEOUT
                 events.append(self._event(run, "failed", reason=run.termination_reason.value))
-                return RuntimeResult(run, tool_results=results, events=events)
+                return outcome
             run.step_count += 1
             try:
                 response = self._call_with_timeout(self.model.complete, (messages, self.registry.schemas()), {}, remaining)
                 events.append(self._event(run, "stage", stage="model_completed", step=run.step_count))
             except FutureTimeoutError:
-                return self._failed(run, TerminationReason.TOTAL_TIMEOUT, AgentError("total_timeout", "model_call", "Model call exceeded the run deadline"), results, events)
+                return self._failed(outcome, TerminationReason.TOTAL_TIMEOUT, AgentError("total_timeout", "model_call", "Model call exceeded the run deadline"))
             except AgentError as exc:
-                return self._failed(run, TerminationReason.MODEL_ERROR, exc, results, events)
+                return self._failed(outcome, TerminationReason.MODEL_ERROR, exc)
             except Exception:
-                return self._failed(run, TerminationReason.MODEL_ERROR, AgentError("model_error", "model_call", "Model request failed", retryable=True), results, events)
+                return self._failed(outcome, TerminationReason.MODEL_ERROR, AgentError("model_error", "model_call", "Model request failed", retryable=True))
             if response.content and not response.tool_calls:
                 run.state = RunState.COMPLETED
                 run.termination_reason = TerminationReason.FINAL_ANSWER
                 events.append(self._event(run, "completed", reason=run.termination_reason.value))
-                return RuntimeResult(run, text=response.content, tool_results=results, events=events)
+                outcome.text = response.content
+                return outcome
             if not response.tool_calls:
-                return self._failed(run, TerminationReason.MODEL_ERROR, AgentError("missing_final_text", "model_call", "Model returned neither text nor tools"), results, events)
+                return self._failed(outcome, TerminationReason.MODEL_ERROR, AgentError("missing_final_text", "model_call", "Model returned neither text nor tools"))
             for model_call in response.tool_calls:
                 if tool_calls_used >= self.max_tool_calls:
-                    return self._failed(run, TerminationReason.MAX_STEPS, AgentError("max_steps", "runtime", "Maximum Agent tool calls exceeded"), results, events)
+                    return self._failed(outcome, TerminationReason.MAX_STEPS, AgentError("max_steps", "runtime", "Maximum Agent tool calls exceeded"))
                 tool_calls_used += 1
+                proposed = self._event(run, "tool_proposed", tool=model_call.name, tool_call_id=model_call.id)
+                events.append(proposed)
+                attempt = ToolAttempt(proposed["event_id"], datetime.fromisoformat(proposed["created_at"]))
+                outcome.tool_attempts.append(attempt)
                 try:
-                    events.append(self._event(run, "tool_proposed", tool=model_call.name, tool_call_id=model_call.id))
                     definition = self.registry.get(model_call.name)
+                    attempt.name = definition.name
+                    attempt.risk_level = definition.risk_level
                     arguments = json.loads(model_call.arguments_raw or "{}")
                     if not isinstance(arguments, dict):
                         raise ValueError("tool arguments must be an object")
                     call = ToolCall(id=model_call.id, name=model_call.name, arguments=arguments, risk_level=definition.risk_level, retryable=definition.retryable, timeout_seconds=definition.timeout_seconds)
+                    attempt.argument_names = tuple(sorted(definition.input_model.model_fields.keys() & arguments.keys()))
                     remaining = self.total_timeout_seconds - (time.monotonic() - started)
                     if remaining <= 0:
-                        return self._failed(run, TerminationReason.TOTAL_TIMEOUT, AgentError("total_timeout", "tool_execute", "Run deadline exceeded before tool execution"), results, events)
+                        return self._failed(outcome, TerminationReason.TOTAL_TIMEOUT, AgentError("total_timeout", "tool_execute", "Run deadline exceeded before tool execution"), attempt=attempt)
                     timeout = min(definition.timeout_seconds, remaining)
                     result = self._call_with_timeout(self.registry.execute, (call, tool_context, self.policy), {}, timeout)
-                    results.append(result)
+                    outcome.tool_results.append(result)
+                    attempt.finish(ok=result.ok, elapsed_ms=result.elapsed_ms, error=result.error)
                     events.append(self._event(run, "tool_result", tool=call.name, tool_call_id=call.id, ok=result.ok, elapsed_ms=result.elapsed_ms))
                     if definition.requires_confirmation and result.ok:
                         run.state = RunState.AWAITING_CONFIRMATION
                         events.append(self._event(run, "confirmation_required", confirmation_id=result.data.get("proposal", {}).get("confirmation_id")))
-                        return RuntimeResult(run, tool_results=results, confirmation=result.data.get("proposal"), events=events)
+                        outcome.confirmation = result.data.get("proposal")
+                        return outcome
                     messages.append({"role": "tool", "content": result.model_dump_json()})
-                except json.JSONDecodeError as exc:
-                    return self._failed(run, TerminationReason.INVALID_ARGUMENTS, AgentError("invalid_arguments", "tool_validation", "Tool arguments are not valid JSON"), results, events)
+                except json.JSONDecodeError:
+                    return self._failed(outcome, TerminationReason.INVALID_ARGUMENTS, AgentError("invalid_arguments", "tool_validation", "Tool arguments are not valid JSON"), attempt=attempt)
                 except FutureTimeoutError:
-                    return self._failed(run, TerminationReason.TOOL_TIMEOUT, AgentError("tool_timeout", "tool_execute", "Tool exceeded its declared timeout", retryable=False), results, events)
+                    return self._failed(outcome, TerminationReason.TOOL_TIMEOUT, AgentError("tool_timeout", "tool_execute", "Tool exceeded its declared timeout", retryable=False), attempt=attempt)
                 except AgentError as exc:
                     reason = {
                         "unknown_tool": TerminationReason.UNKNOWN_TOOL,
                         "invalid_arguments": TerminationReason.INVALID_ARGUMENTS,
                         "permission_denied": TerminationReason.PERMISSION_DENIED,
                     }.get(exc.code, TerminationReason.TOOL_ERROR)
-                    return self._failed(run, reason, exc, results, events)
+                    return self._failed(outcome, reason, exc, attempt=attempt)
                 except Exception:
-                    return self._failed(run, TerminationReason.TOOL_ERROR, AgentError("tool_error", "tool_execute", "Tool execution failed"), results, events)
+                    return self._failed(outcome, TerminationReason.TOOL_ERROR, AgentError("tool_error", "tool_execute", "Tool execution failed"), attempt=attempt)
         run.state = RunState.FAILED
         run.termination_reason = TerminationReason.MAX_STEPS
         run.error = AgentError("max_steps", "runtime", "Maximum Agent steps exceeded").as_contract()
         events.append(self._event(run, "failed", reason=run.termination_reason.value))
-        return RuntimeResult(run, tool_results=results, events=events)
+        return outcome
 
     @staticmethod
     def _event(run: AgentRun, name: str, **payload: Any) -> Dict[str, Any]:
@@ -138,9 +167,12 @@ class AgentRuntime:
             executor.shutdown(wait=False, cancel_futures=True)
 
     @staticmethod
-    def _failed(run: AgentRun, reason: TerminationReason, error: AgentError, results: List[ToolResult], events: List[Dict[str, Any]]) -> RuntimeResult:
+    def _failed(outcome: RuntimeResult, reason: TerminationReason, error: AgentError, *, attempt: ToolAttempt | None = None) -> RuntimeResult:
+        if attempt is not None and attempt.outcome is None:
+            attempt.finish(ok=False, error=error)
+        run = outcome.run
         run.state = RunState.FAILED
         run.termination_reason = reason
         run.error = error.as_contract()
-        events.append(AgentRuntime._event(run, "failed", reason=reason.value, error=run.error.model_dump(mode="json")))
-        return RuntimeResult(run, tool_results=results, events=events)
+        outcome.events.append(AgentRuntime._event(run, "failed", reason=reason.value, error=run.error.model_dump(mode="json")))
+        return outcome

@@ -7,15 +7,15 @@ Agent/API layers do not need to know which database is behind them.
 from __future__ import annotations
 
 from copy import deepcopy
-from datetime import datetime
+from datetime import datetime, timezone
 from threading import RLock
-from typing import Any, Callable, Dict, Optional
+from typing import Any, Callable, Dict, List, Optional
 
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
-from src.agent.contracts import AgentRun, ConfirmationProposal, ToolCall, ToolResult
+from src.agent.contracts import AgentRun, ConfirmationProposal
 
 from .models import (
     AgentRunModel,
@@ -182,10 +182,20 @@ class _MemoryRuns:
 
     def record_tool_call(self, record: ToolCallRecord) -> ToolCallRecord:
         with self.state.lock:
-            previous = self.state.tool_calls.get(record.tool_call.id)
-            self.state.tool_calls[record.tool_call.id] = record.model_copy(deep=True)
-            self.undo.record(lambda: _undo_restore(self.state.tool_calls, record.tool_call.id, previous))
+            key = record.call_id
+            if key in self.state.tool_calls:
+                raise ValueError("Duplicate tool audit ID")
+            self.state.tool_calls[key] = record.model_copy(deep=True)
+            self.undo.record(lambda: self.state.tool_calls.pop(key, None))
             return record.model_copy(deep=True)
+
+    def list_tool_calls(self, run_id: str) -> List[ToolCallRecord]:
+        with self.state.lock:
+            records = (record for record in self.state.tool_calls.values() if record.run_id == run_id)
+            return [
+                record.model_copy(deep=True)
+                for record in sorted(records, key=lambda item: (item.created_at, item.call_id))
+            ]
 
     def _has_idempotency_key(self, session_id: str, idempotency_key: str) -> bool:
         return any(
@@ -420,9 +430,14 @@ class _SqlRuns:
         return _run_record(row) if row else None
 
     def record_tool_call(self, record: ToolCallRecord) -> ToolCallRecord:
-        self.db.add(ToolCallModel(call_id=record.tool_call.id, run_id=record.run_id, name=record.tool_call.name, arguments=record.tool_call.arguments, result=record.result.model_dump(mode="json") if record.result else None, idempotency_key=record.idempotency_key, created_at=record.created_at))
+        self.db.add(ToolCallModel(**record.model_dump()))
         self.db.flush()
         return record
+
+    def list_tool_calls(self, run_id: str) -> List[ToolCallRecord]:
+        query = select(ToolCallModel).where(ToolCallModel.run_id == run_id)
+        rows = self.db.scalars(query.order_by(ToolCallModel.created_at, ToolCallModel.call_id)).all()
+        return [_tool_call_record(row) for row in rows]
 
     def _has_idempotency_key(self, session_id: str, idempotency_key: str) -> bool:
         row = self.db.scalar(select(AgentRunModel.run_id).where(AgentRunModel.session_id == session_id, AgentRunModel.idempotency_key == idempotency_key))
@@ -452,6 +467,18 @@ class _SqlWorlds:
             row.updated_at = record.updated_at
         self.db.flush()
         return record
+
+
+def _tool_call_record(row: ToolCallModel) -> ToolCallRecord:
+    return ToolCallRecord(
+        run_id=row.run_id,
+        call_id=row.call_id,
+        name=row.name,
+        risk_level=row.risk_level,
+        arguments=deepcopy(row.arguments),
+        result=deepcopy(row.result),
+        created_at=row.created_at.replace(tzinfo=timezone.utc) if row.created_at.tzinfo is None else row.created_at,
+    )
 
 
 def _confirmation_record(row: ConfirmationModel) -> ConfirmationRecord:

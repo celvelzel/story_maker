@@ -14,7 +14,7 @@ This directory contains technical design documents and architecture specificatio
 - [引擎、图谱与界面边界 ADR](engine-graph-ui-boundaries.md) — 图查询与渲染归图所有，界面只调用引擎公开方法。
 - [模型、配置与失败面契约 ADR](model-and-configuration-contract.md) — 两个入口的装配点、失败报告口径与 `NLG_MODE` 的实际状态。
 - [架构门禁与启动入口 ADR](architecture-gates-and-launcher.md) — 依赖方向与框架归属写成机器可执行的契约；启动器的唯一主体。
-- [工具调用审计落库确认单（D05）](tool-call-audit-confirmation.md) — 待产品勾选：存什么参数与结果、保留多久、幂等键粒度；确认后即可接线落库。
+- [工具调用审计 ADR（D05）](tool-call-audit-confirmation.md) — 履约范围、数据边界、回滚与待选保留期。
 - **[entity-importance.md](entity-importance.md)** — Knowledge graph entity importance scoring for pruning. Supports three modes: `composite` (default), `incremental`, and `degree_only`.
 - **[nlg-local-model-finetuning.md](nlg-local-model-finetuning.md)** — Local LLM integration and fine-tuning deployment plan for the NLG module.
 - **[hybrid-nlg-architecture.md](hybrid-nlg-architecture.md)** — Hybrid NLG routing: task-based routing between local Qwen3 and Mimo Cloud API. Controlled by `NLG_MODE` config.

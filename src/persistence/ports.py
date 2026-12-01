@@ -10,7 +10,7 @@ from typing import Any, Dict, List, Optional, Protocol, Sequence
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from src.agent.contracts import AgentRun, ConfirmationProposal, ToolCall, ToolResult
+from src.agent.contracts import AgentRun, ConfirmationProposal
 
 
 class ConfirmationAlreadyActed(ValueError):
@@ -48,12 +48,16 @@ class MessageRecord(BaseModel):
 
 
 class ToolCallRecord(BaseModel):
+    """Private audit metadata for one tool attempt."""
+
     model_config = ConfigDict(extra="forbid")
 
     run_id: str
-    tool_call: ToolCall
-    result: Optional[ToolResult] = None
-    idempotency_key: Optional[str] = None
+    call_id: str
+    name: str
+    risk_level: str = "unknown"
+    arguments: Dict[str, Any] = Field(default_factory=dict)
+    result: Optional[Dict[str, Any]] = None
     created_at: datetime
 
 
@@ -106,6 +110,7 @@ class RunRepository(Protocol):
     def update(self, run: AgentRun) -> AgentRun: ...
     def find_by_idempotency(self, session_id: str, idempotency_key: str) -> Optional[AgentRun]: ...
     def record_tool_call(self, record: ToolCallRecord) -> ToolCallRecord: ...
+    def list_tool_calls(self, run_id: str) -> Sequence[ToolCallRecord]: ...
 
 
 class WorldStateRepository(Protocol):

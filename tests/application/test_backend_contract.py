@@ -268,3 +268,90 @@ def test_an_approval_and_a_rejection_at_the_same_time_apply_once(backend):
     assert stored.proposal.status in {"approved", "rejected"}
     assert stored.acted_at is not None
     assert world.version == (1 if stored.proposal.status == "approved" else 0)
+
+
+def test_tool_audit_is_committed_once_without_argument_values(backend):
+    _, sessions, confirmations = _platform(backend, [ModelResponse(tool_calls=[WRITE_CALL])])
+    session = sessions.create_session(genre="fantasy")
+    first = sessions.submit_turn(session_id=session.session_id, message="private story", trace_id="t1", idempotency_key="turn-1")
+    confirmations.act(first["confirmation"]["confirmation_id"], approve=True, trace_id="t2")
+    replay = sessions.submit_turn(session_id=session.session_id, message="private story", trace_id="t3", idempotency_key="turn-1")
+    with backend.uow_factory() as uow:
+        records = [row.model_dump(mode="json") for row in uow.runs.list_tool_calls(first["run_id"])]
+    assert replay == first
+    assert len(records) == 1
+    events = sessions.run_events(first["run_id"])
+    proposal = next(event for event in events if event["event"] == "tool_proposed")
+    assert records[0]["call_id"] == proposal["event_id"]
+    assert records[0]["risk_level"] == "write"
+    assert "name" in records[0]["arguments"]["names"]
+    assert records[0]["result"]["ok"] is True
+    assert "Ada" not in str(records)
+    assert "private story" not in str(records)
+
+
+def test_tool_audit_rolls_back_with_transaction(backend):
+    from src.agent.contracts import utc_now
+    from src.persistence.ports import ToolCallRecord
+
+    with pytest.raises(RuntimeError):
+        with backend.uow_factory() as uow:
+            uow.runs.record_tool_call(ToolCallRecord(run_id="run", call_id="call", name="test", created_at=utc_now()))
+            raise RuntimeError("rollback")
+    with backend.uow_factory() as uow:
+        assert list(uow.runs.list_tool_calls("run")) == []
+
+
+@pytest.mark.parametrize("last_name,last_args,last_code", [
+    ("private unknown name", "{}", "unknown_tool"),
+    ("query_world_state", "{private malformed JSON", "invalid_arguments"),
+])
+def test_audit_records_distinct_results_for_reused_model_id(backend, last_name, last_args, last_code):
+    calls = [
+        ModelToolCall(id="private model identifier", name="query_world_state", arguments_raw='{"entity_name":"secret"}'),
+        ModelToolCall(id="private model identifier", name=last_name, arguments_raw=last_args),
+    ]
+    _, sessions, _ = _platform(backend, [ModelResponse(tool_calls=calls)])
+    session = sessions.create_session(genre="fantasy")
+    result = sessions.submit_turn(session_id=session.session_id, message="hi", trace_id="trace")
+    with backend.uow_factory() as uow:
+        records = list(uow.runs.list_tool_calls(result["run_id"]))
+    events = [event for event in sessions.run_events(result["run_id"]) if event["event"] == "tool_proposed"]
+    assert [row.call_id for row in records] == [event["event_id"] for event in events]
+    assert records[0].result["ok"] is True
+    assert records[1].result == {
+        "ok": False,
+        "elapsed_ms": None,
+        "error": {
+            "code": last_code,
+            "stage": "tool_lookup" if last_code == "unknown_tool" else "tool_validation",
+            "retryable": False,
+        },
+    }
+    assert records[0].arguments == {"names": ["entity_name"], "truncated": False}
+    assert records[1].arguments == {"names": [], "truncated": False}
+    assert "private" not in str(records)
+    assert "secret" not in str(records)
+
+
+def test_audit_caps_registered_argument_names_before_writing(backend):
+    import json
+
+    from src.agent.contracts import utc_now
+    from src.agent.runtime import ToolAttempt
+    from src.application.audit import MAX_ARGUMENT_BYTES, audit_records
+
+    names = tuple(f"{index:03d}-" + "\u6545" * 100 for index in range(50))
+    attempt = ToolAttempt("audit-event", utc_now(), name="registered", argument_names=names)
+    (record,) = audit_records("audit-run", [attempt])
+    with backend.uow_factory() as uow:
+        uow.runs.record_tool_call(record)
+        uow.commit()
+    with backend.uow_factory() as uow:
+        (stored,) = uow.runs.list_tool_calls("audit-run")
+    assert stored.arguments["truncated"]
+    retained = stored.arguments["names"]
+    assert 0 < len(retained) < len(names)
+    assert tuple(retained) == names[:len(retained)]
+    assert len(json.dumps(stored.arguments).encode("utf-8")) <= MAX_ARGUMENT_BYTES
+    assert stored.result is None

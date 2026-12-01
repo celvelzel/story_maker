@@ -72,6 +72,13 @@ IntegrityError: (sqlite3.IntegrityError) UNIQUE constraint failed: agent_runs.id
 
 并发用例连续 8 轮结果稳定，不是偶然通过。
 
+## 工具调用审计
+
+- `0005_tool_call_identity` 为 `tool_calls` 添加风险级别，并删除错误限制回合只能记录一次调用的唯一约束。主键和按 run 查询的索引保留。旧行的 JSON 和幂等键原样保留，历史风险级别标成未知。
+- 新行以 `tool_proposed` 事件 UUID 为主键。每次模型调用尝试各有一个 UUID，即使模型复用了调用 ID。新行的旧幂等键列留空，回合重复提交由 `agent_runs` 的会话级键处理。
+- SQLite 和 PostgreSQL 都测试了原始迁移链、带历史行的升级、回退和再次升级。同一组应用契约覆盖内存、SQLite 和 PostgreSQL。端到端测试经由提交回合入口读取已提交的审计记录，因此断开生产接线时 CI 会失败。
+- 升级应用前先在目标库的副本验证 `alembic upgrade head`。旧应用可以保留新版结构运行。结构回退会丢弃风险级别列，需先备份。若外部写入造成旧键重复，回退在修改表前会拒绝执行。
+
 ## 仍然待确认
 
 - D06：活跃数据库由 Alembic 还是 `create_all` 创建。若现场存在 `create_all` 建出的库，需要运维确认执行 `stamp` + `upgrade` 的窗口。
