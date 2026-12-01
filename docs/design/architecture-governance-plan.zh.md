@@ -82,10 +82,10 @@ flowchart TD
 
 | ID / 优先级 | 证据、真实消费者与分歧 | 建议去向 |
 |---|---|---|
-| T01 P0 | **已见** CI 跑平台四组和 SQLite 迁移；`tests/conftest.py` 只在缺包时排除直接 fastcoref 探针；`tests/test_rerun.py` 含顶层 UI，质量回归会写受管报告 | B0 建干净基线，分出手工探针、重依赖、确定性测试；继续保留探针入口 |
-| T02 P1 | **已见** `app._persist_runtime_session` 和 `ui/sections/evaluation._persist_runtime_session` 均保存引擎并手列同一组元数据，恢复又逐字段读取。新游戏/行动/评测三个路径实际调用 | B1 统一字段装配；覆盖真实触发点后删除两份副本 |
-| T03 P1 | **已见** `_DEFAULTS` 含可变列表/字典，初始化直接赋值；`app.py` 把 process_action 写入 session，chat 再取出。**待测** 两个会话的对象身份、首轮重跑表现 | B1 分别测试会话隔离、控件触发次数，必要时改为新鲜默认值和显式回调 |
-| T04 P1 | **已见** `agent/tools/world_tools.py` 产生摘要，`apps/api/main.py::_proposal_hash` 独立重算。JSON 空格、编码、排序均影响已保存的提案 | B2 建立兼容向量，将两端迁到提案所有者 |
+| T01 P0 | **已处理** B0 建立了可复现基线，报告落在 `docs/reports/architecture-governance-baseline-2026-12-01.md`：分层测试、依赖边界与重依赖清单全部入册。CI 原本把不同性质的运行混在一起，现拆成 `unit`（架构门禁 + 用例层 + 平台域）、`legacy`、`migration`、`postgres`、`qdrant` 五个作业，各自声明依赖与可选择性；直接实例化 fastcoref 的探针已加 `model` + `network` 标记，不再混进离线门禁 | 探针入口保留，`tests/nlu/test_fastcoref_direct.py` 仍可手工运行；离线门禁与真实服务门禁的边界已写进基线报告与 CI 作业声明 |
+| T02 P1 | **已处理** B1 把存档投影收敛到 `src/ui/state_manager.py`：新游戏、行动与评测三条真实路径都改为调用它，`app.py` 与 `ui/sections/evaluation.py` 中的两份重复实现（连同 `app.py` 的 `_SAVE_META_EXCLUDE`、`_runtime_save_dir`）已删除，恢复侧不再逐字段手读 | 写入方唯一；`tests/test_state_manager.py` 固定了 payload 键集、写入顺序与「无引擎时不落盘」 |
+| T03 P1 | **已处理** B1 查清了根因并留下实证：`src/ui/state_manager.py` 的 `_DEFAULTS` 含可变列表/字典，初始化原先直接赋值，现改为 `copy.deepcopy`（第 67 行），每个会话拿到互不共享的默认值对象。原先「`app.py` 持有 process_action、chat 再取出」的隐式耦合改为 `process_action` 归 `src/ui/sections/chat.py` 所有、写入统一走 `state_manager` | 会话隔离由 `tests/test_state_manager.py::test_initialize_state_gives_every_session_its_own_defaults` 固定；首轮重跑与控件触发次数同批用例覆盖 |
+| T04 P1 | **已处理** B2 让两端共用一种摘要算法：权威实现是 `src/agent/contracts.py::proposal_digest`，`apps/api/main.py` 的私有重算副本已删除，提案产生方与验证方现在调用同一处。JSON 空格、编码、排序的差异不再是隐性风险 | 黄金摘要固定值已锁定持久化格式，兼容向量留在用例层，跨后端写入不再依赖各端自己的 JSON 拼装 |
 | T05 P1 | **已处理** B3 已分离装配与用例：私有 `_MemoryState` 改为公开 `InMemoryState` 与工厂；回合与确认事务迁入 `src/application/`；API 不再访问 `world.kg` | 文档摄取与检索可见性仍留在 API 路由，归 B5 |
 | T06 P0 | **已处理** 结构漂移已修（ORM 单列唯一删除、指纹门禁、收敛修订 0004）；三个后端的行为分歧已修：内存补上撤销日志与幂等唯一，SQLite 改为 `BEGIN IMMEDIATE`，竞争失败者返回 409 | 同键并发的重复模型费用与进行中语义仍待 D05 |
 | T07 P0 | **已处理** B5 已把可见性判据收敛到文档表：摄取改为「写向量 → 短事务发布 → 事务外清理」，读者按已发布版本集合过滤，过滤下推到向量库内部；失败版本可重试（同一版本号复用记录），清理失败只记 warning | 部分 upsert、进程中断、替换失败后的可见性和重试差异已在 `tests/retrieval/test_publication.py` 逐项覆盖；并发发布的胜者规则见 [资料发布与可见性契约](lore-publication-contract.md) |
@@ -95,8 +95,8 @@ flowchart TD
 | T11 P1 | **已处理（记录）** 两个入口的配置表已写进 ADR。实测：**运行时没有任何地方调用 `get_client_for_task`**，故事、选项、关系抽取、冲突仲裁和评测全部直接用 `llm_client` 单例（云端），因此 `NLG_MODE` 当前不产生任何效果。接上路由或撤掉承诺都会改变行为，转 D07 | [模型、配置与失败面契约 ADR](model-and-configuration-contract.md)；本地客户端曾把云端模型名发给本地服务，已按客户端类型分开 |
 | T12 P1 | **已处理** 失败报告统一由 `src/utils/failures.py::safe_reason` 实现：日志、HTTP 与记录都只报种类、状态码和大小，不回显提示、上游正文或凭据。上传失败改为固定文案 + `trace_id`（细节留在记录和日志）；检索基础设施故障返回 `503 retrieval_failed`，不再表现为「没有证据」 | `tests/utils/test_failure_reporting.py` 6 例、`tests/api/test_api.py` 2 例、`tests/agent/test_tool_timeout.py` 2 例 |
 | T13 P1 | **已处理** 根目录与 `scripts/start/` 各有一对近似生产启动脚本；嵌套脚本从自身目录上移一级，实际落在 scripts 目录，后续按相对路径启动 app。已改为：根目录启动器是唯一主体，`scripts/start/` 下同名文件只转发参数与退出码；`start_streamlit.sh`、`start_inference_server.sh`、`start_llama_server.bat` 的根目录已修正，推理启动器指向真实存在的 `scripts/inference/local_inference_server.py`。8 个评测/数据脚本原先把根目录算成 `scripts/`，每一个都会以 `No module named 'src'` 结束，现改为从文件位置解析 | 文档与 README 引用的路径仍有效（转发器保留入口）。macOS/Linux 上未实机执行过，只验证了路径解析与转发 |
-| T14 P2 | **已见** theme.py 786 行、graph.py 810 行、game_engine.py 725 行；`lib/` 是第三方 JS/CSS，UI 还依赖 Streamlit 选择器。行数不能说明拆分后更易改动 | B7/B9 以具体修改点与兼容视图为触发器。只有反复改动的业务责任或重复视觉规则才提取 |
-| T15 P1 | **已定位，仍待产品确认** 工具调用目前**没有任何持久化**：`src/agent/runtime.py` 产生 `ToolCall` 与 `ToolResult`，运行事件只记工具名、调用 id、成功与否和耗时（不含参数与结果）；`tool_calls` 表、`ToolCallRecord`、`UnitOfWork.record_tool_call` 协议和两个后端实现都在，但**生产路径无调用方，两个后端也没有测试**。`docs/design/agent-platform-architecture.md` 承诺确认事务要写入 ToolCall 结果，`docs/design/application-use-cases.md` 已把它记为待接线 | 接线要先定两件事，都会改变数据库内容：存哪些字段（`arguments` 含玩家输入，`result` 可能含世界状态）以及保留周期——这正是 D05。幂等键取值也要与 B4 的会话级幂等对齐。定下来之后再接线，并给两个后端补同一组契约测试 |
+| T14 P2 | **已处理（记录）** theme.py 786 行、graph.py 810 行、game_engine.py 725 行；`lib/` 是第三方 JS/CSS，UI 还依赖 Streamlit 选择器。B7 与 B9 以具体修改点与兼容视图为触发器处理了真实的耦合问题，本轮没有出现「某项业务变更必须同时改多个文件」的证据，因此不为行数指标拆分 | 触发条件已写定：将来若同一业务变更被证明需要跨多个文件同步修改，再按当时暴露的边界提取模块 |
+| T15 P1 | **已定位，仍待产品确认** 工具调用目前**没有任何持久化**：`src/agent/runtime.py` 产生 `ToolCall` 与 `ToolResult`，运行事件只记工具名、调用 id、成功与否和耗时（不含参数与结果）；`tool_calls` 表、`ToolCallRecord`、`UnitOfWork.record_tool_call` 协议和两个后端实现都在，但**生产路径无调用方，两个后端也没有测试**。`docs/design/agent-platform-architecture.md` 承诺确认事务要写入 ToolCall 结果，`docs/design/application-use-cases.md` 已把它记为待接线 | 接线要先定两件事，都会改变数据库内容：存哪些字段（`arguments` 含玩家输入，`result` 可能含世界状态）以及保留周期——这正是 D05。幂等键取值也要与 B4 的会话级幂等对齐。定下来之后再接线，并给两个后端补同一组契约测试。问题已写成可勾选确认单：[工具调用审计落库确认单](tool-call-audit-confirmation.md) |
 | T16 P2 | **部分处理** 评测脚本复用 `full_evaluation`，同时编排各自实验；`test_quality_regression.py` 有 expected-as-predicted 算法自检；训练脚本、历史报告有各自输入格式。B9 修复了可运行性（根目录解析）与 Windows 控制台编码崩溃（`src/utils/console.py::use_safe_console`）；B10 把两个脚本逐字相同的统计与格式化收进 `src/evaluation/benchmark.py` | 各自的实验编排与报告结构仍然不同，合并需要相同 fixture 与一致的输出 schema，属于会改变评测口径的改动，需要与真实模型证据一起做 |
 | T17 P1 | **已处理** 架构规范此前只存在于文档：`apps/api/main.py` 直接 `from qdrant_client import QdrantClient` 并自建集合（框架渗进边界）、`_ALL_TYPED_WORDS` / `_normalize_type` 等私有名被跨包使用、`src/` 下新开目录不受任何约束 | B9 把规范写成机器可执行的契约：`tests/architecture/architecture_contract.py` 存唯一权威，`tests/architecture/test_architecture_rules.py` 八条门禁逐条检查，CI `unit` 作业每次运行。见 [架构门禁与启动入口 ADR](architecture-gates-and-launcher.md) |
 | T18 P1 | **已处理** 逐字相同的实现散在多处：`intent_classifier.py` 与 `sentiment_analyzer.py` 各持一份模型防御函数；两个评测脚本各持一份统计与格式化；四个测试文件对同一契约重复了同一批用例。另有一个无调用方的平行实现：`src/evaluation/consistency_eval.py::evaluate_consistency` 自己重跑冲突检测器算一致性率，与 `metrics.consistency_rate`（由 `engine.turn_conflict_counts` 喂入）公式相同 | B10 收进 `src/nlu/model_runtime.py::TransformerModelMixin` 与 `src/evaluation/benchmark.py`，重复用例每条只留一个归属文件，`consistency_eval.py` 删除。判定用 AST 比对函数体，不靠行数；新增第 9 条门禁防止重复实现回流 |
@@ -229,7 +229,7 @@ python -m pytest tests/retrieval/test_ingestion.py tests/persistence/test_reposi
 | D02 恢复文件、世界快照与资料索引各有所有者 | 沿用既有契约，拟补齐实现 | 三类数据寿命、兼容面和副作用不同。B1/B4/B5 分别验收 |
 | D03 优先就地合并重复实现 | 建议采纳 | 摘要和 UI 快照都有两处真实消费者；API 的事务用例才值得独立接口。新增目录需要能指出它隐藏的复杂度 |
 | D04 身份与多租户 | 待产品确认 | 当前工具权限和路径作用域可见，HTTP 未见完整身份验证。确认面向本机演示还是多用户部署，以及 session/user/world 授权关系；在此之前可做现有工具策略回归 |
-| D05 并发回合与审计 | 待产品/契约确认 | 同 key 不同请求体、进行中副本、失败重试、确认后重放语义、工具调用应保存的字段与保留周期。先交付快照/状态对照和无副作用的契约实验。已定位的事实：工具调用今天完全没有落库，落库需要的表、端口和两个后端都已经在位，缺的是接线与产品决定（见 T15） |
+| D05 并发回合与审计 | 待产品/契约确认 | 同 key 不同请求体、进行中副本、失败重试、确认后重放语义、工具调用应保存的字段与保留周期。先交付快照/状态对照和无副作用的契约实验。已定位的事实：工具调用今天完全没有落库，落库需要的表、端口和两个后端都已经在位，缺的是接线与产品决定（见 T15）。问题已整理成可勾选确认单：[工具调用审计落库确认单](tool-call-audit-confirmation.md) |
 | D06 部署及迁移 | 待运维确认 | 活跃数据库由 Alembic 还是 create_all 创建；现存全局唯一约束、历史 Qdrant ID 及可接受的重建窗口。先用副本和临时集合验证。B5 已证明旧 point_id 在真实服务上无法写入（无历史数据），因此 ID 变更无迁移成本；仍待确认的是 qdrant 客户端 1.20 与服务端 1.12.5 的版本配对，以及服务端是否升级 |
 | D07 模型路由与就绪状态 | 待产品确认 | 文档中的 hybrid 路由、当前单例实际调用、配置错误时降级和 readiness 对外语义可能不一致。切换提供方、花费或改变状态码前先确认 |
 | D08 会话与文档发布范围 | 待产品确认 | 本机恢复文件是固定文件名，多用户文件隔离及新存档协议需要数据迁移决策。并发上传不同版本时按开始、提交或显式版本排序也需确定。其他独立批次继续 |
@@ -250,7 +250,28 @@ python -m pytest tests/retrieval/test_ingestion.py tests/persistence/test_reposi
 | B7 引擎与界面边界 | 已完成：图查询与渲染归图所有；侧栏只调用引擎公开方法；读档先恢复策略再建解决器，修好「存档里的冲突解决策略从未生效」 | `tests/engine/test_engine_save_load.py` 5 例；legacy 门禁 308 passed；[引擎、图谱与界面边界 ADR](engine-graph-ui-boundaries.md) |
 | B8 模型、配置与失败面 | 已完成：两个入口的配置表入册；失败报告统一由 `safe_reason` 实现，不回显提示与上游正文；空模型名退回默认；检索故障不再伪装成「没有证据」；超时工具的结果不会提交状态 | `tests/utils/test_failure_reporting.py` 6 例 + API 2 例 + `tests/agent/test_tool_timeout.py` 2 例；[模型、配置与失败面契约 ADR](model-and-configuration-contract.md) |
 | B9 启动脚本、工具链与门禁 | 已完成：生产启动器收敛到根目录唯一主体，`scripts/start/` 改为转发；5 个启动脚本与 8 个评测/数据脚本的项目根目录解析修正；评测脚本在 Windows GBK 控制台不再因 UnicodeEncodeError 中断；架构规范写成机器可执行的契约并接入 CI | 架构门禁 8 passed；反证实验注入 6 类违规（框架越界、新包、循环依赖、越级依赖、禁止依赖、游离模块）全部被门禁拦下；全量离线 421 passed / 12 skipped；真实后端平台门禁 142 passed；6 个 CLI 均可启动，`run_llm_judge.py` 与 `simple_model_eval.py` 在无网络下以 API 连接错误结束而非导入错误；[架构门禁与启动入口 ADR](architecture-gates-and-launcher.md) |
-| B10 收口同一语义的多份实现 | 已完成：NLU 两个模型加载器的模型防御收进 `src/nlu/model_runtime.py::TransformerModelMixin`；两个评测脚本逐字相同的统计与格式化收进 `src/evaluation/benchmark.py`；4 个测试文件对同一契约的重复用例各留一个归属文件；无调用方的平行实现 `consistency_eval.py` 已删除；新增第 9 条门禁禁止同一语义存在两份实现 | AST 比对函数体，生产代码中跨模块重复函数体为 0；门禁 9 passed，反证实验注入一份逐字相同的函数体后第 9 条门禁报错；全量离线 408 passed / 12 skipped（较 B9 少 13 条重复用例，契约覆盖不变） |
+| B10 收口同一语义的多份实现 | 已完成：NLU 两个模型加载器的模型防御收进 `src/nlu/model_runtime.py::TransformerModelMixin`；两个评测脚本逐字相同的统计与格式化收进 `src/evaluation/benchmark.py`；4 个测试文件对同一契约的重复用例各留一个归属文件；无调用方的平行实现 `consistency_eval.py` 已删除；新增第 9 条门禁禁止同一语义存在两份实现 | AST 比对函数体，生产代码中跨模块重复函数体为 0；门禁 9 passed，反证实验注入一份逐字相同的函数体后第 9 条门禁报错；全量离线 409 passed / 12 skipped（较 B9 少 13 条重复用例、第 9 条门禁补回 1 条，契约覆盖不变）；真实后端平台门禁 143 passed |
 | 预算与停止条件 | 本次预算边界为计划交付；未来实施预算尚未指定 | 每批后记已用时间及环境成本；预算耗尽时标明可恢复的下一步 |
 
 每轮更新本表和任务池。结项需同时满足：高价值条目已有唯一责任人和实现，废弃调用已迁移，兼容入口有消费者证据；全量扫描无新增未批准导入环；关键规则受可运行门禁约束；真实服务、旧数据和用户入口的验收结果可追溯。外部决定或测试环境仍缺时，对应项保留“待确认/未验”，可以结清其他已验证批次。连续复查只剩缺乏真实收益的拆分时，记录停止原因，不为行数指标继续改动。
+
+### 本轮结项状态
+
+B0 到 B10 全部完成，18 条任务池条目中 16 条已处理（其中 T11 与 T14 以「记录 + 触发条件」的方式结清，没有改动代码），1 条已定位并留下完整证据、1 条部分处理。剩下的条目都需要外部决定，不是可以自行收敛的实现工作：
+
+| 条目 | 为什么停在这里 |
+|---|---|
+| D04 身份与多租户 | 工具权限与路径作用域都已可见，但面向本机演示还是多用户部署是产品决定 |
+| D05 并发回合与审计 | 工具调用今天完全没有落库，表、端口与两个后端都已在位；缺的是「存哪些字段、保留多久」这个决定。问题已成文：[工具调用审计落库确认单](tool-call-audit-confirmation.md)，勾选后即可开工（见 T15） |
+| D06 部署及迁移 | 活跃库由 Alembic 还是 create_all 创建、服务端是否升级，属于运维决定 |
+| D07 模型路由与就绪状态 | `NLG_MODE` 今天没有效果，接上或撤掉承诺都会改变行为 |
+| D08 会话与文档发布范围 | 并发上传的排序规则与多用户文件隔离需要数据迁移决策 |
+| D09 `config.py` 的归属 | 移入 `src/` 会改变全项目导入路径，需要兼容评审 |
+| T15 工具调用落库 | 表、端口与两个后端都已在位，缺的是「存哪些字段、保留多久」这个产品决定（D05）；接线与两个后端的同一组契约测试是一个独立批次 |
+| T16 评测编排合并 | 合并会改变评测口径，必须和真实模型证据一起做 |
+
+T14 以触发条件结清：当某项业务变更被证明需要同时改动多个文件时，再按它当时暴露出的边界提取模块；本轮没有这样的反复改动责任被证明，因此不为行数指标拆分 `theme.py` / `graph.py` / `game_engine.py`。
+
+满足的结项条件：高价值条目已有唯一实现，废弃调用已迁移或删除，兼容入口有消费者证据；全量扫描 14 个包 0 环、0 份跨模块重复实现；九条架构规则受可运行门禁约束并已接入 CI；真实 PostgreSQL 与 Qdrant、旧存档、用户入口（Streamlit 与 FastAPI）的验收结果可追溯。
+
+可以安全继续的下一步只有一件：把 D05 的问题写成一份可勾选的确认单，交回产品决定。这份确认单已写完：[工具调用审计落库确认单](tool-call-audit-confirmation.md)（8 个问题 + 一组可立即执行的默认值 + 确认后的实施批次）。确认到达后，「接线 + 两个后端同一组契约测试」是一个独立批次，不与本轮其他改动耦合。
