@@ -8,10 +8,11 @@ from __future__ import annotations
 
 from copy import deepcopy
 from datetime import datetime, timezone
+from hashlib import sha256
 from threading import RLock
 from typing import Any, Callable, Dict, List, Optional
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -49,6 +50,7 @@ class InMemoryState:
 
     def __init__(self) -> None:
         self.lock = RLock()
+        self._transaction_active = False
         self.sessions: Dict[str, SessionRecord] = {}
         self.messages: Dict[str, list[MessageRecord]] = {}
         self.runs: Dict[str, AgentRun] = {}
@@ -266,6 +268,10 @@ class _MemoryDocuments:
         self.state = state
         self.undo = undo
 
+    def lock_document(self, world_id: str, document_id: str) -> None:
+        # The unit of work already holds the shared state lock.
+        pass
+
     def create(self, record: DocumentVersionRecord) -> DocumentVersionRecord:
         with self.state.lock:
             if record.version_id in self.state.documents:
@@ -287,9 +293,12 @@ class _MemoryDocuments:
                     return record.model_copy(deep=True)
         return None
 
-    def list(self, world_id: str):
+    def list(self, world_id: str, *, document_id: str | None = None):
         with self.state.lock:
-            return [record.model_copy(deep=True) for record in self.state.documents.values() if record.world_id == world_id]
+            return [
+                record.model_copy(deep=True) for record in self.state.documents.values()
+                if record.world_id == world_id and (document_id is None or record.document_id == document_id)
+            ]
 
     def update_status(self, version_id: str, *, status: str, error: Optional[str] = None) -> DocumentVersionRecord:
         with self.state.lock:
@@ -323,12 +332,19 @@ class InMemoryUnitOfWork:
         self.documents = _MemoryDocuments(state, self._undo)
 
     def __enter__(self) -> "InMemoryUnitOfWork":
+        self.state.lock.acquire()
+        if self.state._transaction_active:
+            self.state.lock.release()
+            raise RuntimeError("nested units of work on the same in-memory store are not supported")
+        self.state._transaction_active = True
         return self
 
     def __exit__(self, exc_type: Any, exc_value: Any, traceback: Any) -> None:
-        if exc_type is not None:
+        try:
             self.rollback()
-        return None
+        finally:
+            self.state._transaction_active = False
+            self.state.lock.release()
 
     def commit(self) -> None:
         self._undo.clear()
@@ -520,6 +536,14 @@ class _SqlDocuments:
     def __init__(self, db: Session):
         self.db = db
 
+    def lock_document(self, world_id: str, document_id: str) -> None:
+        # SQLite's first query already starts a write transaction. On
+        # PostgreSQL, serialize this document even before any versions exist.
+        if self.db.get_bind().dialect.name == "postgresql":
+            key = sha256(f"{world_id}\0{document_id}".encode("utf-8")).digest()[:8]
+            lock_id = int.from_bytes(key, byteorder="big", signed=True)
+            self.db.execute(select(func.pg_advisory_xact_lock(lock_id)))
+
     def create(self, record: DocumentVersionRecord) -> DocumentVersionRecord:
         self.db.add(DocumentModel(**record.model_dump()))
         self.db.flush()
@@ -533,8 +557,11 @@ class _SqlDocuments:
         row = self.db.scalar(select(DocumentModel).where(DocumentModel.world_id == world_id, DocumentModel.document_id == document_id, DocumentModel.checksum == checksum, DocumentModel.config_fingerprint == config_fingerprint, DocumentModel.status == "active"))
         return _document_record(row) if row else None
 
-    def list(self, world_id: str):
-        rows = self.db.scalars(select(DocumentModel).where(DocumentModel.world_id == world_id).order_by(DocumentModel.created_at.desc())).all()
+    def list(self, world_id: str, *, document_id: str | None = None):
+        query = select(DocumentModel).where(DocumentModel.world_id == world_id)
+        if document_id is not None:
+            query = query.where(DocumentModel.document_id == document_id)
+        rows = self.db.scalars(query.order_by(DocumentModel.created_at.desc())).all()
         return [_document_record(row) for row in rows]
 
     def update_status(self, version_id: str, *, status: str, error: Optional[str] = None) -> DocumentVersionRecord:

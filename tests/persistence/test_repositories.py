@@ -1,6 +1,9 @@
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
+from threading import Event
 
 import pytest
+from sqlalchemy import text
 
 from src.agent.contracts import AgentRun, ConfirmationProposal, RunState
 from src.persistence.db import create_database_engine
@@ -74,3 +77,35 @@ def test_document_repository_round_trip_and_status(uow_factory):
         uow.commit()
     with uow_factory() as uow:
         assert uow.documents.find_active("w1", "d1", "c" * 64, "f" * 16).version_id == "v1"
+
+
+def test_leaving_a_unit_of_work_without_commit_discards_writes(uow_factory):
+    with uow_factory() as uow:
+        uow.sessions.create(_session())
+
+    with uow_factory() as uow:
+        assert uow.sessions.get("s1") is None
+
+
+@pytest.mark.parametrize("url", ["sqlite://", "sqlite:///:memory:"])
+def test_memory_sqlite_lends_its_connection_to_one_transaction_at_a_time(url):
+    engine = create_database_engine(url)
+    reader_started = Event()
+
+    def read():
+        reader_started.set()
+        with engine.connect() as connection:
+            return connection.scalar(text("SELECT value FROM sample"))
+
+    try:
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            with engine.begin() as writer:
+                writer.execute(text("CREATE TABLE sample (value INTEGER)"))
+                writer.execute(text("INSERT INTO sample VALUES (42)"))
+                pending_read = pool.submit(read)
+                assert reader_started.wait(5)
+                with pytest.raises(TimeoutError):
+                    pending_read.result(timeout=0.1)
+            assert pending_read.result(timeout=5) == 42
+    finally:
+        engine.dispose()

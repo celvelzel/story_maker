@@ -72,7 +72,7 @@ jobs:
         env:
           DATABASE_URL: postgresql+psycopg://storyweaver:storyweaver@localhost:5432/storyweaver_test
       - name: run the storage contract
-        run: python -m pytest tests/application tests/persistence -q
+        run: python -m pytest tests/application tests/persistence tests/retrieval/test_publication.py -q
         env:
           TEST_DATABASE_URL: postgresql+psycopg://storyweaver:storyweaver@localhost:5432/storyweaver_test
 

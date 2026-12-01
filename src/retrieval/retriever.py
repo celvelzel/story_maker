@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import math
+from threading import Lock
 from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
 
 from .embeddings import HashEmbedding
@@ -12,16 +13,21 @@ from .safety import allow_in_context
 class InMemoryVectorStore:
     def __init__(self):
         self._items: Dict[str, Tuple[Chunk, List[float]]] = {}
+        self._lock = Lock()
 
     def upsert(self, chunk: Chunk, vector: List[float]) -> None:
-        self._items[chunk.chunk_id] = (chunk, vector)
+        with self._lock:
+            self._items[chunk.chunk_id] = (chunk, vector)
 
     def delete_version(self, version_id: str) -> None:
-        self._items = {chunk_id: item for chunk_id, item in self._items.items() if item[0].version_id != version_id}
+        with self._lock:
+            self._items = {chunk_id: item for chunk_id, item in self._items.items() if item[0].version_id != version_id}
 
     def search(self, *, world_id: str, query_vector: List[float], limit: int, version_ids: Optional[Set[str]] = None) -> List[Tuple[Chunk, float]]:
         scored = []
-        for chunk, vector in self._items.values():
+        with self._lock:
+            items = list(self._items.values())
+        for chunk, vector in items:
             if chunk.world_id != world_id or chunk.status != DocumentStatus.ACTIVE:
                 continue
             if version_ids is not None and chunk.version_id not in version_ids:

@@ -68,11 +68,13 @@ def test_the_world_survives_the_round_trip(tmp_path):
     assert "Ada" in restored.kg_summary()
 
 
-def test_the_engine_answers_the_questions_the_interface_asks(tmp_path):
+def test_the_engine_answers_the_questions_the_interface_asks():
     engine = _engine()
     engine.kg.add_entity("Ada", "person", description="the hero")
+    # Both the interactive graph and the optional HTML fallback show edges.
+    engine.kg.add_relation("Ada", "Castle", "located_at", context="she lives there")
 
     assert engine.kg_summary() == engine.kg.to_summary()
-    assert "Ada" in engine.render_graph_html()
+    assert "located_at" in engine.render_graph_html()
     assert engine.regenerate_options("") == []
 

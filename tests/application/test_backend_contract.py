@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import os
 import threading
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Callable, List
 
 import pytest
@@ -134,6 +135,48 @@ def test_an_idempotent_retry_replays_the_stored_snapshot(backend):
 
     assert second == first
     assert len(model.calls) == 1
+
+
+def test_the_memory_backend_does_not_replay_a_turn_that_will_roll_back():
+    state = InMemoryState()
+    backend = Backend("memory", lambda: InMemoryUnitOfWork(state))
+    model, sessions, _ = _platform(backend, [ModelResponse(content="discarded"), ModelResponse(content="retry")])
+    session = sessions.create_session(genre="fantasy")
+    commit_started = threading.Event()
+    retry_started = threading.Event()
+    allow_rollback = threading.Event()
+
+    class FailingCommit(InMemoryUnitOfWork):
+        def commit(self):
+            commit_started.set()
+            assert allow_rollback.wait(5)
+            raise RuntimeError("commit failed")
+
+    failing = SessionService(uow_factory=lambda: FailingCommit(state), runtime_factory=sessions.runtime_factory)
+
+    def retry():
+        retry_started.set()
+        return sessions.submit_turn(session_id=session.session_id, message="hello", trace_id="retry", idempotency_key="turn")
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        first = pool.submit(failing.submit_turn, session_id=session.session_id, message="hello", trace_id="first", idempotency_key="turn")
+        try:
+            assert commit_started.wait(5)
+            second = pool.submit(retry)
+            assert retry_started.wait(5)
+            with pytest.raises(TimeoutError):
+                second.result(timeout=0.1)
+        finally:
+            allow_rollback.set()
+        with pytest.raises(RuntimeError, match="commit failed"):
+            first.result(timeout=5)
+        outcome = second.result(timeout=5)
+
+    assert outcome["text"] == "retry"
+    assert len(model.calls) == 2
+    with backend.uow_factory() as uow:
+        assert uow.runs.get(outcome["run_id"]) is not None
+        assert [message.content for message in uow.messages.recent(session.session_id, 5)] == ["hello", "retry"]
 
 
 def test_the_same_key_is_allowed_in_another_session(backend):

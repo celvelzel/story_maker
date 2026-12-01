@@ -2,16 +2,24 @@
 from __future__ import annotations
 
 from sqlalchemy import create_engine, event
-from sqlalchemy.engine import Engine
-from sqlalchemy.pool import StaticPool
+from sqlalchemy.engine import Engine, make_url
+from sqlalchemy.pool import QueuePool
 
 
 def create_database_engine(url: str = "sqlite:///./storyweaver.db") -> Engine:
-    kwargs = {"connect_args": {"check_same_thread": False}} if url.startswith("sqlite") else {}
-    if url in {"sqlite://", "sqlite:///:memory:"}:
-        kwargs["poolclass"] = StaticPool
-    engine = create_engine(url, future=True, pool_pre_ping=True, **kwargs)
-    if url.startswith("sqlite"):
+    database_url = make_url(url)
+    is_sqlite = database_url.get_backend_name() == "sqlite"
+    kwargs = {"connect_args": {"check_same_thread": False}} if is_sqlite else {}
+    is_memory = (
+        database_url.database in {None, "", ":memory:", "file::memory:"}
+        or database_url.query.get("mode") == "memory"
+    )
+    if is_sqlite and is_memory:
+        # Keep the one connection that owns the database, but lend it to
+        # only one transaction at a time.
+        kwargs.update(poolclass=QueuePool, pool_size=1, max_overflow=0)
+    engine = create_engine(database_url, future=True, pool_pre_ping=True, **kwargs)
+    if is_sqlite:
         _use_immediate_transactions(engine)
     return engine
 

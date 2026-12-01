@@ -17,7 +17,7 @@ active  -> superseded
 
 检索只允许读取 `active` 版本。失败版本必须记录可审计错误并清理不可检索的半成品。
 
-摄取由 `LoreIngestionService` 编排：先以短事务写入 `pending`，再进入 `indexing`；解析、确定性切片和向量写入完成后才标记 `active`。相同 world/document/checksum/config fingerprint 的重传直接返回已有 active 版本；同一文档的新 active 版本会将旧版本标为 `superseded` 并移除旧向量。
+摄取由 `LoreIngestionService` 编排。短事务先登记 `indexing`，解析、确定性切片和向量写入完成后才发布为 `active`。相同 world/document/checksum/config fingerprint 的重传直接返回已有 `active` 版本。同一文档的新版本会将旧版本标为 `superseded`，提交后再移除旧向量。重传已被替换的内容会生成新的版本 ID。
 
 可见性的权威来源是文档表，不是向量 payload 里的 `status` 副本。读者按文档表中处于 `active` 的版本集合过滤向量库，过滤条件在向量库内部执行。发布与清理的顺序、失败语义和并发胜者规则见 [资料发布与可见性契约](lore-publication-contract.md)。
 
