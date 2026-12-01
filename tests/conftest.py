@@ -31,7 +31,12 @@ def postgres_database(postgres_url):
     from src.persistence.db import create_database_engine
     from src.persistence.models import Base
 
-    engine = create_database_engine(postgres_url)
+    try:
+        engine = create_database_engine(postgres_url)
+        with engine.connect() as conn:
+            conn.execute(text("SELECT 1"))
+    except ImportError as exc:
+        pytest.skip(f"the PostgreSQL driver is not installed: {exc}")
 
     def _reset() -> None:
         with engine.begin() as conn:

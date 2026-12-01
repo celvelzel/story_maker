@@ -87,7 +87,7 @@ flowchart TD
 | T03 P1 | **已见** `_DEFAULTS` 含可变列表/字典，初始化直接赋值；`app.py` 把 process_action 写入 session，chat 再取出。**待测** 两个会话的对象身份、首轮重跑表现 | B1 分别测试会话隔离、控件触发次数，必要时改为新鲜默认值和显式回调 |
 | T04 P1 | **已见** `agent/tools/world_tools.py` 产生摘要，`apps/api/main.py::_proposal_hash` 独立重算。JSON 空格、编码、排序均影响已保存的提案 | B2 建立兼容向量，将两端迁到提案所有者 |
 | T05 P1 | **已处理** B3 已分离装配与用例：私有 `_MemoryState` 改为公开 `InMemoryState` 与工厂；回合与确认事务迁入 `src/application/`；API 不再访问 `world.kg` | 文档摄取与检索可见性仍留在 API 路由，归 B5 |
-| T06 P0 | **部分处理** 结构漂移已修：ORM 的单列唯一已删除，指纹门禁与收敛修订 0004 已在真实 PostgreSQL 上验证。内存仓库的 commit/rollback 仍无操作 | B4.2 做跨后端行为契约、内存回滚和竞争实验；同 key 并发响应仍待 D05 |
+| T06 P0 | **已处理** 结构漂移已修（ORM 单列唯一删除、指纹门禁、收敛修订 0004）；三个后端的行为分歧已修：内存补上撤销日志与幂等唯一，SQLite 改为 `BEGIN IMMEDIATE`，竞争失败者返回 409 | 同键并发的重复模型费用与进行中语义仍待 D05 |
 | T07 P0 | **已见** 摄取在数据库事务内调用 `remove_version`；新 Chunk 默认 active，搜索不核对文档表；失败版本可按同样输入算出同 ID。**待测** 部分 upsert、进程中断、替换失败后的可见性和重试差异 | B5 单独设计和验证发布顺序，从 SQL 真值推导可见版本，延后清理 |
 | T08 P1 | **已见** ToolContext 以 metadata 字典传检索器及 world_id；API 注入 retriever 为 Any，向量存储删除借助 getattr。Qdrant point_id 来自完整 SHA-256 hex，真实服务接受度与客户端方法兼容尚未实测 | B5/B6 先跑真实临时集合，再收紧协议。已有集合的 ID 变化转待确认 |
 | T09 P1 | **已见** KG 设置、抽取归一规则、世界工具 allowlist 涉及同一类型词汇；旧图接受的值和可让工具写入的值有不同语义 | B6 固定默认词汇与授权边界，记录可配置 KG 类型对写工具权限的影响应为零 |
@@ -232,7 +232,7 @@ python -m pytest tests/retrieval/test_ingestion.py tests/persistence/test_reposi
 | B1 UI 存档投影 | 已完成：`state_manager` 成为唯一写入方，两份重复实现与隐藏回调已删除 | 契约测试 `tests/test_state_manager.py`；payload 键集、默认值隔离、写入顺序已固定 |
 | B2 提案摘要 | 已完成：摘要算法收敛到 `contracts.proposal_digest`，API 私有副本已删除 | 黄金摘要固定值锁定持久化格式；新增改参拒绝、过期、拒绝三类负向用例 |
 | B3 API 用例 | 已完成：装配与用例分离。`src/application/` 拥有会话、回合与确认用例及其事务边界，API 只做请求解析与错误映射 | 用例测试 16 例（`tests/application/`）、API 回归 12 例；平台门禁 59 passed，全量离线 362 passed；[用例层 ADR](application-use-cases.md) |
-| B4 跨后端契约 | 进行中：结构漂移已修（B4.1），行为契约与竞争实验待做（B4.2） | B4.1 见[持久化结构契约 ADR](persistence-schema-contract.md)；真实 PostgreSQL 16 容器验证，CI 增加 postgres 作业 |
+| B4 跨后端契约 | 已完成：结构漂移与行为契约都收敛。幂等键按会话唯一，ORM 与修订一致；三个后端对同一组场景给出相同结果 | 9 场景 × 3 后端 = 27 例通过；真实 PostgreSQL 16 容器验证；并发用例连续 8 轮稳定；[持久化结构契约 ADR](persistence-schema-contract.md) |
 | B7–B9 引擎、配置、工具链 | 待执行 | 行为差异、剩余兼容层的真实消费者、自动门禁 |
 | 预算与停止条件 | 本次预算边界为计划交付；未来实施预算尚未指定 | 每批后记已用时间及环境成本；预算耗尽时标明可恢复的下一步 |
 

@@ -16,7 +16,7 @@ from src.agent.contracts import utc_now
 from src.agent.runtime import AgentRuntime
 from src.agent.tools.base import ToolContext
 from src.engine.world_state_service import WorldStateGateway
-from src.persistence.ports import ConfirmationRecord, MessageRecord, SessionRecord, UnitOfWork
+from src.persistence.ports import ConfirmationRecord, DuplicateIdempotencyKey, MessageRecord, SessionRecord, UnitOfWork
 
 from .errors import ApplicationError
 from .world import record_from_world, world_from_record
@@ -159,33 +159,41 @@ class SessionService:
         }
         result.run.idempotency_key = idempotency_key
         result.run.response_payload = snapshot
-        with self.uow_factory() as uow:
-            uow.runs.create(result.run)
-            now = utc_now()
-            uow.messages.append(
-                MessageRecord(
-                    message_id=str(uuid4()),
-                    session_id=session_id,
-                    role="user",
-                    content=message,
-                    run_id=result.run.run_id,
-                    created_at=now,
-                )
-            )
-            if result.text:
+        try:
+            with self.uow_factory() as uow:
+                uow.runs.create(result.run)
+                now = utc_now()
                 uow.messages.append(
                     MessageRecord(
                         message_id=str(uuid4()),
                         session_id=session_id,
-                        role="assistant",
-                        content=result.text,
+                        role="user",
+                        content=message,
                         run_id=result.run.run_id,
-                        created_at=utc_now(),
+                        created_at=now,
                     )
                 )
-            if result.confirmation:
-                uow.confirmations.create(ConfirmationRecord(proposal=result.confirmation, created_at=now))
-            uow.commit()
+                if result.text:
+                    uow.messages.append(
+                        MessageRecord(
+                            message_id=str(uuid4()),
+                            session_id=session_id,
+                            role="assistant",
+                            content=result.text,
+                            run_id=result.run.run_id,
+                            created_at=utc_now(),
+                        )
+                    )
+                if result.confirmation:
+                    uow.confirmations.create(ConfirmationRecord(proposal=result.confirmation, created_at=now))
+                uow.commit()
+        except DuplicateIdempotencyKey as exc:
+            # Another request committed the same key while this one ran.
+            raise ApplicationError(
+                "idempotency_conflict",
+                "A run with this idempotency key already exists",
+                trace_id=trace_id,
+            ) from exc
         return snapshot
 
     def run_trace(self, run_id: str, *, trace_id: Optional[str] = None) -> RunTrace:

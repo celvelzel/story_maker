@@ -43,6 +43,7 @@ ERROR_STATUS = {
     "confirmation_already_acted": 409,
     "confirmation_tampered": 409,
     "world_version_conflict": 409,
+    "idempotency_conflict": 409,
     "retrieval_unavailable": 503,
     "invalid_document_metadata": 422,
     "unsupported_media_type": 415,

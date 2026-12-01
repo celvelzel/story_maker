@@ -16,8 +16,11 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 
 def _upgrade_to_head(database_url: str) -> None:
     """Create the schema through the published revisions."""
-    from alembic import command
-    from alembic.config import Config
+    try:
+        from alembic import command
+        from alembic.config import Config
+    except ImportError as exc:
+        pytest.skip(f"alembic is not installed: {exc}")
 
     os.environ["DATABASE_URL"] = database_url
     config = Config(str(REPO_ROOT / "alembic.ini"))

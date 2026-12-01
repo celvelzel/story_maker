@@ -6,7 +6,7 @@ from datetime import datetime
 from typing import Callable, Optional
 
 from src.agent.contracts import RunState, TerminationReason, utc_now
-from src.persistence.ports import ConfirmationRecord, UnitOfWork
+from src.persistence.ports import ConfirmationAlreadyActed, ConfirmationRecord, UnitOfWork
 
 from .errors import ApplicationError
 from .world import record_from_world, world_from_record
@@ -51,11 +51,20 @@ class ConfirmationService:
                     trace_id=trace_id,
                 )
             now = utc_now()
-            if now >= record.proposal.expires_at:
-                return self._close(uow, record, status="expired", reason=TerminationReason.CONFIRMATION_EXPIRED, now=now)
-            if not approve:
-                return self._close(uow, record, status="rejected", reason=TerminationReason.CONFIRMATION_REJECTED, now=now)
-            return self._approve(uow, record, now=now, trace_id=trace_id)
+            try:
+                if now >= record.proposal.expires_at:
+                    return self._close(uow, record, status="expired", reason=TerminationReason.CONFIRMATION_EXPIRED, now=now)
+                if not approve:
+                    return self._close(uow, record, status="rejected", reason=TerminationReason.CONFIRMATION_REJECTED, now=now)
+                return self._approve(uow, record, now=now, trace_id=trace_id)
+            except ConfirmationAlreadyActed as exc:
+                # A concurrent approval or rejection won the race; the
+                # repository decides which one, the loser is told so.
+                raise ApplicationError(
+                    "confirmation_already_acted",
+                    "Confirmation can only be acted once",
+                    trace_id=trace_id,
+                ) from exc
 
     def _close(
         self,
