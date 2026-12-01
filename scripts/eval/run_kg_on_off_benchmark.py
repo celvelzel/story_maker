@@ -232,7 +232,7 @@ def _render_report(
     on_auto = kg_on.get("auto_metrics", {})
     off_auto = kg_off.get("auto_metrics", {})
     for key in AUTO_KEYS:
-        lines.append(f"| {key} | {format_metric(float(off_auto.get(key, 0.0)))} | {format_metric(float(on_auto.get(key, 0.0)))} |")
+        lines.append(f"| {key} | {format_metric(float(on_auto.get(key, 0.0)))} | {format_metric(float(off_auto.get(key, 0.0)))} |")
     lines.append("")
 
     lines.append("## 3. LLM Judge 对比（llm_judge.py）")
@@ -242,14 +242,14 @@ def _render_report(
     on_llm = kg_on.get("llm_judge", {})
     off_llm = kg_off.get("llm_judge", {})
     for key in [*DIMENSIONS, "average"]:
-        lines.append(f"| {key} | {format_score(float(off_llm.get(key, 0.0)))} | {format_score(float(on_llm.get(key, 0.0)))} |")
+        lines.append(f"| {key} | {format_score(float(on_llm.get(key, 0.0)))} | {format_score(float(off_llm.get(key, 0.0)))} |")
     lines.append("")
 
     lines.append("## 4. 结论分析")
     lines.append("")
 
-    on_llm_avg = float(off_llm.get("average", 0.0))
-    off_llm_avg = float(on_llm.get("average", 0.0))
+    on_llm_avg = float(on_llm.get("average", 0.0))
+    off_llm_avg = float(off_llm.get("average", 0.0))
     if on_llm_avg > off_llm_avg:
         llm_winner = "kg_on"
     elif on_llm_avg < off_llm_avg:
@@ -263,15 +263,15 @@ def _render_report(
     off_auto_wins = 0
 
     for key in auto_higher_better:
-        a = float(off_auto.get(key, 0.0))
-        b = float(on_auto.get(key, 0.0))
+        a = float(on_auto.get(key, 0.0))
+        b = float(off_auto.get(key, 0.0))
         if a > b:
             on_auto_wins += 1
         elif a < b:
             off_auto_wins += 1
     for key in auto_lower_better:
-        a = float(off_auto.get(key, 0.0))
-        b = float(on_auto.get(key, 0.0))
+        a = float(on_auto.get(key, 0.0))
+        b = float(off_auto.get(key, 0.0))
         if a < b:
             on_auto_wins += 1
         elif a > b:
