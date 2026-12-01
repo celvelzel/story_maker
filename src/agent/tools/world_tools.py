@@ -1,15 +1,19 @@
 """Built-in world-state tools with strict allowlists."""
 from __future__ import annotations
 
-import hashlib
-import json
 from datetime import timedelta
 from typing import Any, Dict, Literal, Optional
 from uuid import uuid4
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from src.agent.contracts import AgentErrorObject, ConfirmationProposal, ToolResult, utc_now
+from src.agent.contracts import (
+    AgentErrorObject,
+    ConfirmationProposal,
+    ToolResult,
+    proposal_digest,
+    utc_now,
+)
 from src.agent.tools.base import ToolContext, ToolDefinition
 from src.engine.world_state_service import WorldQuery
 
@@ -69,11 +73,10 @@ def update_world_state(args: UpdateWorldStateArgs, context: ToolContext) -> Tool
     if args.operation == "upsert_relation" and (not args.source or not args.target or args.relation not in RELATION_TYPES):
         return _invalid("upsert_relation requires source, target and allowlisted relation")
     canonical = args.model_dump(exclude_none=True)
-    digest = hashlib.sha256(json.dumps(canonical, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
     proposal = ConfirmationProposal(
         confirmation_id=str(uuid4()), run_id=context.run_id, session_id=context.session_id,
         tool_call_id="pending", tool_name="update_world_state", canonical_arguments=canonical,
-        proposal_hash=digest, expected_world_version=args.expected_world_version,
+        proposal_hash=proposal_digest(canonical), expected_world_version=args.expected_world_version,
         idempotency_key=args.idempotency_key, expires_at=utc_now() + timedelta(minutes=10),
     )
     return ToolResult(tool_call_id="pending", name="update_world_state", ok=True, data={"requires_confirmation": True, "proposal": proposal.model_dump(mode="json")})

@@ -1,10 +1,44 @@
+from datetime import datetime, timedelta, timezone
+
 from fastapi.testclient import TestClient
+from sqlalchemy.orm import Session
 
 from src.agent.contracts import ModelResponse, ModelToolCall
 from src.agent.model import FakeAgentModel
 from apps.api.main import create_app
+from src.persistence.db import create_database_engine
+from src.persistence.models import ConfirmationModel
 from src.retrieval.embeddings import HashEmbedding
 from src.retrieval.retriever import InMemoryVectorStore, LoreRetriever
+
+
+WRITE_TOOL_CALL = ModelToolCall(
+    id="c1",
+    name="update_world_state",
+    arguments_raw=(
+        '{"operation":"upsert_entity","name":"Ada","entity_type":"person",'
+        '"expected_world_version":0,"idempotency_key":"write-1"}'
+    ),
+)
+
+
+def _confirmation_model(db_url: str) -> ConfirmationModel:
+    return ConfirmationModel
+
+
+def _read_stored_proposal(db_url: str, confirmation_id: str) -> dict:
+    engine = create_database_engine(db_url)
+    with Session(engine) as db:
+        row = db.get(ConfirmationModel, confirmation_id)
+        return dict(row.proposal)
+
+
+def _write_stored_proposal(db_url: str, confirmation_id: str, proposal: dict) -> None:
+    engine = create_database_engine(db_url)
+    with Session(engine) as db:
+        row = db.get(ConfirmationModel, confirmation_id)
+        row.proposal = dict(proposal)
+        db.commit()
 
 
 def test_health_session_turn_and_sse():
@@ -92,3 +126,65 @@ def test_api_validation_errors_use_stable_envelope():
     assert response.status_code == 422
     assert response.json()["code"] == "validation_error"
     assert response.json()["trace_id"] == "trace-test"
+
+
+def test_api_rejects_a_tampered_confirmation(tmp_path):
+    db_url = f"sqlite:///{tmp_path / 'tamper.db'}"
+    client = TestClient(
+        create_app(
+            model=FakeAgentModel([ModelResponse(tool_calls=[WRITE_TOOL_CALL])]),
+            database_url=db_url,
+            create_schema=True,
+        )
+    )
+    session = client.post("/api/v1/sessions", json={}).json()
+    turn = client.post(f"/api/v1/sessions/{session['session_id']}/turns", json={"message": "add Ada"}).json()
+    confirmation_id = turn["confirmation"]["confirmation_id"]
+
+    stored = _read_stored_proposal(db_url, confirmation_id)
+    stored["canonical_arguments"] = {**stored["canonical_arguments"], "name": "Eve"}
+    _write_stored_proposal(db_url, confirmation_id, stored)
+
+    response = client.post(f"/api/v1/confirmations/{confirmation_id}/approve")
+
+    assert response.status_code == 409
+    assert response.json()["code"] == "confirmation_tampered"
+
+
+def test_api_expires_a_confirmation_past_its_deadline(tmp_path):
+    db_url = f"sqlite:///{tmp_path / 'expiry.db'}"
+    client = TestClient(
+        create_app(
+            model=FakeAgentModel([ModelResponse(tool_calls=[WRITE_TOOL_CALL])]),
+            database_url=db_url,
+            create_schema=True,
+        )
+    )
+    session = client.post("/api/v1/sessions", json={}).json()
+    turn = client.post(f"/api/v1/sessions/{session['session_id']}/turns", json={"message": "add Ada"}).json()
+    confirmation_id = turn["confirmation"]["confirmation_id"]
+
+    stored = _read_stored_proposal(db_url, confirmation_id)
+    stored["expires_at"] = (datetime.now(timezone.utc) - timedelta(minutes=1)).isoformat()
+    _write_stored_proposal(db_url, confirmation_id, stored)
+
+    response = client.post(f"/api/v1/confirmations/{confirmation_id}/approve")
+
+    assert response.status_code == 200
+    assert response.json()["status"] == "expired"
+    assert client.get(f"/api/v1/sessions/{session['session_id']}").json()["world_version"] == 0
+
+
+def test_api_rejecting_a_confirmation_fails_the_run():
+    client = TestClient(create_app(model=FakeAgentModel([ModelResponse(tool_calls=[WRITE_TOOL_CALL])])))
+    session = client.post("/api/v1/sessions", json={}).json()
+    turn = client.post(f"/api/v1/sessions/{session['session_id']}/turns", json={"message": "add Ada"}).json()
+    confirmation_id = turn["confirmation"]["confirmation_id"]
+
+    rejected = client.post(f"/api/v1/confirmations/{confirmation_id}/reject")
+
+    assert rejected.status_code == 200
+    assert rejected.json()["status"] == "rejected"
+    trace = client.get(f"/api/v1/runs/{turn['run_id']}/trace").json()
+    assert trace["termination_reason"] == "confirmation_rejected"
+    assert client.get(f"/api/v1/sessions/{session['session_id']}").json()["world_version"] == 0

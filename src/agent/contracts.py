@@ -1,15 +1,28 @@
 """Stable, JSON-serialisable contracts shared by Agent/API/Persistence."""
 from __future__ import annotations
 
+import hashlib
+import json
 from datetime import datetime, timezone
 from enum import StrEnum
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Mapping, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 def utc_now() -> datetime:
     return datetime.now(timezone.utc)
+
+
+def proposal_digest(arguments: Mapping[str, Any]) -> str:
+    """Return the digest that binds a confirmation proposal to its arguments.
+
+    This is the single source of truth for the proposal hash: the write tool
+    produces it and the API verifies it. The serialisation is part of the
+    persisted contract, so the format must not change without a data migration.
+    """
+    canonical = json.dumps(arguments, sort_keys=True, ensure_ascii=False)
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
 class RunState(StrEnum):
@@ -129,3 +142,11 @@ class ConfirmationProposal(BaseModel):
     idempotency_key: str = Field(min_length=1, max_length=200)
     expires_at: datetime
     status: str = "pending"
+
+    def expected_digest(self) -> str:
+        """Return the digest this proposal must carry."""
+        return proposal_digest(self.canonical_arguments)
+
+    def digest_matches(self) -> bool:
+        """Return whether the stored hash still matches the stored arguments."""
+        return self.proposal_hash == self.expected_digest()

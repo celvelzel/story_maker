@@ -6,10 +6,9 @@ does not change with the storage backend.
 """
 from __future__ import annotations
 
-import hashlib
 import json
 import os
-from typing import Any, Dict
+from typing import Any
 from uuid import uuid4
 
 from fastapi import FastAPI, Header, HTTPException, Request
@@ -51,10 +50,6 @@ def _world_from_record(record: WorldStateRecord) -> WorldStateGateway:
 
 def _world_record(session_id: str, world: WorldStateGateway) -> WorldStateRecord:
     return WorldStateRecord(session_id=session_id, version=world.version, snapshot=world.kg.to_dict(), updated_at=utc_now())
-
-
-def _proposal_hash(arguments: Dict[str, Any]) -> str:
-    return hashlib.sha256(json.dumps(arguments, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
 
 
 def _build_default_model() -> AgentModel:
@@ -306,7 +301,7 @@ def create_app(
                 return ConfirmationResponse(confirmation_id=confirmation_id, status="rejected")
 
             proposal = item.proposal
-            if _proposal_hash(proposal.canonical_arguments) != proposal.proposal_hash:
+            if not proposal.digest_matches():
                 error("confirmation_tampered", "Confirmation proposal hash does not match", trace_id, 409)
             world_record = uow.worlds.get(proposal.session_id)
             if world_record is None:

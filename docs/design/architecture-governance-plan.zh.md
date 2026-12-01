@@ -230,7 +230,8 @@ python -m pytest tests/retrieval/test_ingestion.py tests/persistence/test_reposi
 | 计划与静态地图 | 完成，基于 `6dd7eb0`；已核对历史和关键调用方 | 实施开始时记下与此提交的差异 |
 | B0 行为基线 | 已完成，见 [基线报告](../reports/architecture-governance-baseline-2026-12-01.md)；轻量环境 326 passed / 2 skipped，平台 32 passed，迁移到 head | B1 起每批追加"最近门禁"结果 |
 | B1 UI 存档投影 | 已完成：`state_manager` 成为唯一写入方，两份重复实现与隐藏回调已删除 | 契约测试 `tests/test_state_manager.py`；payload 键集、默认值隔离、写入顺序已固定 |
-| B2 摘要、B3 API 用例 | 待执行 | 每个子批的 commit、迁移/删除列表、契约测试、复审记录 |
+| B2 提案摘要 | 已完成：摘要算法收敛到 `contracts.proposal_digest`，API 私有副本已删除 | 黄金摘要固定值锁定持久化格式；新增改参拒绝、过期、拒绝三类负向用例 |
+| B3 API 用例 | 待执行 | 每个子批的 commit、迁移/删除列表、契约测试、复审记录 |
 | B4–B6 后端一致性、资料发布、工具契约 | 待执行，涉及 D04–D08 的部分独立挂起 | 失败注入、重启、并发和真实服务证据，待确认项负责人 |
 | B7–B9 引擎、配置、工具链 | 待执行 | 行为差异、剩余兼容层的真实消费者、自动门禁 |
 | 预算与停止条件 | 本次预算边界为计划交付；未来实施预算尚未指定 | 每批后记已用时间及环境成本；预算耗尽时标明可恢复的下一步 |
