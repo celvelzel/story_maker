@@ -6,13 +6,13 @@ from src.agent.contracts import AgentRun, ConfirmationProposal, RunState
 from src.persistence.db import create_database_engine
 from src.persistence.models import Base
 from src.persistence.ports import ConfirmationRecord, DocumentVersionRecord, SessionRecord, WorldStateRecord
-from src.persistence.repositories import InMemoryUnitOfWork, SqlAlchemyUnitOfWork, _MemoryState
+from src.persistence.repositories import InMemoryUnitOfWork, SqlAlchemyUnitOfWork, InMemoryState
 
 
 @pytest.fixture(params=["memory", "sqlite"])
 def uow_factory(request, tmp_path):
     if request.param == "memory":
-        state = _MemoryState()
+        state = InMemoryState()
         return lambda: InMemoryUnitOfWork(state)
     engine = create_database_engine(f"sqlite:///{tmp_path / 'repo.db'}")
     Base.metadata.create_all(engine)

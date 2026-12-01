@@ -13,6 +13,18 @@ from pydantic import BaseModel, ConfigDict, Field
 from src.agent.contracts import AgentRun, ConfirmationProposal, ToolCall, ToolResult
 
 
+class ConfirmationAlreadyActed(ValueError):
+    """The confirmation was acted on before and cannot be acted on again.
+
+    A concurrent approval and rejection both pass the first check; the
+    repository decides which one wins, and the loser sees this error.
+    """
+
+
+class DuplicateIdempotencyKey(ValueError):
+    """The session already has a run with this idempotency key."""
+
+
 class SessionRecord(BaseModel):
     model_config = ConfigDict(extra="forbid")
 

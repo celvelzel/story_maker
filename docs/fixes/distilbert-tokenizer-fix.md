@@ -39,7 +39,7 @@ TypeError: DistilBertForSequenceClassification.forward() got an unexpected keywo
 
 ### 3.2 核心逻辑
 
-`_filter_model_inputs` 方法被添加到 NLU 基类中：
+`_filter_model_inputs` 方法被添加到 NLU 基类中（现由 `src/nlu/model_runtime.py::TransformerModelMixin` 提供，`IntentClassifier` 与 `SentimentAnalyzer` 继承它）：
 
 ```python
 import inspect
@@ -106,4 +106,4 @@ inputs = self.tokenizer(
 ## 6. 建议
 
 1.  **监控未来版本**：虽然此修复是通用的，但 `transformers` API 的重大更新（如 v5.0）应使用 `scripts/health_check.py` 进行验证
-2.  **代码一致性**：任何使用 HuggingFace 模型的新 NLU 模块必须继承或实现 `_filter_model_inputs` 模式
+2.  **代码一致性**：任何使用 HuggingFace 模型的新 NLU 模块必须继承 `src/nlu/model_runtime.py::TransformerModelMixin`（它提供 `_filter_model_inputs`、版本告警与状态重置），或自行实现同一套模式

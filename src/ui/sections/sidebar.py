@@ -11,11 +11,8 @@ import streamlit.components.v1 as components
 
 from config import settings
 from src.engine.game_engine import GameEngine
-from src.knowledge_graph.visualizer import render_kg_html
-
-
-def _runtime_save_dir() -> Path:
-    return Path(settings.KG_SAVE_DIR)
+from src.engine.runtime_session import RUNTIME_METADATA_FILENAMES
+from src.ui.state_manager import runtime_save_dir
 
 
 def _story_turn_count() -> int:
@@ -29,7 +26,7 @@ def _list_save_slots(save_dir: Path) -> list[dict[str, str]]:
         return slots
 
     for file in save_dir.glob("*.json"):
-        if file.name == "runtime_session.json" or file.name == "runtime_engine.json":
+        if file.name in RUNTIME_METADATA_FILENAMES:
             continue
 
         try:
@@ -116,8 +113,8 @@ def _restore_from_save_file(filepath: str) -> tuple[bool, str]:
                 if last_story:
                     break
 
-        options = engine.option_gen.generate(last_story, engine.kg.to_summary()) if last_story else []
-        kg_html = render_kg_html(engine.kg.graph)
+        options = engine.regenerate_options(last_story)
+        kg_html = engine.render_graph_html()
 
         st.session_state.engine = engine
         st.session_state.genre_input = saved_genre
@@ -192,7 +189,7 @@ def render_sidebar() -> None:
         elif engine:
             # Engine exists but kg_html not yet cached - render immediately
             with st.spinner("Generating knowledge graph..."):
-                kg_html = render_kg_html(engine.kg.graph)
+                kg_html = engine.render_graph_html()
                 st.session_state.kg_html = kg_html  # Cache for next re-run
                 st.markdown("<div class='kg-frame'>", unsafe_allow_html=True)
                 components.html(kg_html, height=480, scrolling=True)
@@ -226,7 +223,7 @@ def render_sidebar() -> None:
 
         st.markdown("<div class='section-title'>&#x2699; Settings</div>", unsafe_allow_html=True)
         with st.expander("💾 Save / Load", expanded=False):
-            save_slots = _list_save_slots(_runtime_save_dir())
+            save_slots = _list_save_slots(runtime_save_dir())
             if save_slots:
                 selected_idx = st.selectbox(
                     "Choose a save slot",

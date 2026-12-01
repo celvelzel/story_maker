@@ -7,11 +7,14 @@ import argparse
 from pathlib import Path
 
 # Add project root to path
-sys.path.insert(0, str(Path(__file__).parent.parent))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from src.engine.game_engine import GameEngine
 from src.evaluation.metrics import full_evaluation
 from src.evaluation.llm_judge import judge
+from src.utils.console import use_safe_console
+
+use_safe_console()
 
 def main():
     parser = argparse.ArgumentParser(description="Automated multi-turn evaluation for StoryWeaver")

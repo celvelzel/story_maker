@@ -75,7 +75,7 @@ _TYPE_SYNONYMS: Dict[str, str] = {
 }
 
 
-def _normalize_type(raw_type: str) -> str:
+def normalize_type(raw_type: str) -> str:
     """将实体类型字符串标准化为规范的 KG_ENTITY_TYPES 值。
 
     首先尝试直接匹配，然后查找同义词表。
@@ -206,7 +206,7 @@ class RelationExtractor:
                 continue
             sanitized = {
                 "name": name,
-                "type": _normalize_type(self._to_str(ent.get("type", "unknown"))),
+                "type": normalize_type(self._to_str(ent.get("type", "unknown"))),
                 "description": self._to_str(ent.get("description", "")),
                 "status": ent.get("status", {}) if isinstance(ent.get("status", {}), dict) else {},
                 "state_changes": ent.get("state_changes", {}) if isinstance(ent.get("state_changes", {}), dict) else {},

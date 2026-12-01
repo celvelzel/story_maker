@@ -11,5 +11,5 @@ def test_lore_tool_returns_only_retriever_context():
     parsed = DocumentParser().parse(world_id="s", document_id="d", version_id="v", filename="a.md", content=b"The moon gate opens at dawn.")
     retriever = LoreRetriever(InMemoryVectorStore(), HashEmbedding(8))
     retriever.index(DeterministicChunker().split(parsed))
-    result = search_world_lore(SearchWorldLoreArgs(query="moon gate"), ToolContext("s", "r", WorldStateGateway(), metadata={"retriever": retriever, "world_id": "s"}))
+    result = search_world_lore(SearchWorldLoreArgs(query="moon gate"), ToolContext("s", "r", WorldStateGateway(), world_id="s", retriever=retriever))
     assert result.ok and result.data["citations"]

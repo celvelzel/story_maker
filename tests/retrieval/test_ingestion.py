@@ -1,4 +1,4 @@
-from src.persistence.repositories import InMemoryUnitOfWork, _MemoryState
+from src.persistence.repositories import InMemoryUnitOfWork, InMemoryState
 from src.retrieval.chunker import DeterministicChunker
 from src.retrieval.embeddings import HashEmbedding
 from src.retrieval.ingestion import LoreIngestionService
@@ -9,7 +9,7 @@ from src.retrieval.retriever import InMemoryVectorStore, LoreRetriever
 def _service():
     store = InMemoryVectorStore()
     retriever = LoreRetriever(store, HashEmbedding(16))
-    state = _MemoryState()
+    state = InMemoryState()
     service = LoreIngestionService(retriever, lambda: InMemoryUnitOfWork(state), chunker=DeterministicChunker(max_chars=200))
     return service, retriever, state
 

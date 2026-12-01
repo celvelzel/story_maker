@@ -697,6 +697,49 @@ class KnowledgeGraph:
     def num_edges(self) -> int:
         return self.graph.number_of_edges()
 
+    # ── reads ─────────────────────────────────────────────
+    def entity_keys(self) -> List[str]:
+        """Return the keys of every entity."""
+        return list(self.graph.nodes())
+
+    def entity_names(self) -> List[str]:
+        """Return the display name of every entity."""
+        return [data.get("name", key) for key, data in self.graph.nodes(data=True)]
+
+    def entity_records(self) -> List[Dict[str, str]]:
+        """Return the name and the type of every entity.
+
+        The records are what the NLU layer needs to resolve a pronoun
+        against the entities the world already knows.
+        """
+        return [
+            {"text": data.get("name", key), "type": data.get("entity_type", "unknown")}
+            for key, data in self.graph.nodes(data=True)
+        ]
+
+    def render_html(self) -> str:
+        """Return the graph as a self contained HTML page."""
+        from .visualizer import render_kg_html
+
+        return render_kg_html(self.graph)
+
+    # ── vocabulary ─────────────────────────────────────────
+    @staticmethod
+    def accepts_entity_type(entity_type: str) -> bool:
+        """Whether the graph can store this entity type as it is.
+
+        ``add_entity`` degrades an unknown type to ``unknown`` instead of
+        failing, so a caller that must not lose the type has to ask first.
+        The vocabulary is the one configured in ``settings``; this is the
+        vocabulary of the world, not the write permission of a tool.
+        """
+        return entity_type == "unknown" or entity_type in settings.KG_ENTITY_TYPES
+
+    @staticmethod
+    def accepts_relation_type(relation: str) -> bool:
+        """Whether the relation type belongs to the vocabulary of the world."""
+        return relation in settings.KG_RELATION_TYPES
+
     # ── persistence ───────────────────────────────────────
     def to_dict(self) -> Dict[str, Any]:
         """Serialize the knowledge graph to a plain dict.

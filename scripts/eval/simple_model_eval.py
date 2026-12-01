@@ -5,10 +5,13 @@ import time
 import json
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).parent.parent))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from src.utils.api_client import llm_client
 from src.evaluation.metrics import distinct_n, self_bleu, type_token_ratio, flesch_reading_ease
+from src.utils.console import use_safe_console
+
+use_safe_console()
 
 def test_story_generation():
     """Test story generation quality."""

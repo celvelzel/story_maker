@@ -60,7 +60,7 @@ story_maker/
 │   └── evaluation/
 │       ├── __init__.py
 │       ├── metrics.py            # Automated metrics
-│       ├── consistency_eval.py   # Consistency evaluation metrics
+│       ├── benchmark.py          # Shared statistics and formatting for reports
 │       └── llm_judge.py          # LLM-as-Judge
 ├── tests/                        # Comprehensive tests
 ├── scripts/                      # Startup scripts (start_project_prod.sh)

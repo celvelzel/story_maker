@@ -4,59 +4,16 @@ from __future__ import annotations
 
 import logging
 from datetime import datetime
-from pathlib import Path
 
 import streamlit as st
 
-from config import settings
 from src.evaluation.llm_judge import judge as llm_judge
 from src.evaluation.metrics import full_evaluation
-from src.engine.runtime_session import runtime_engine_path, save_runtime_session, serialize_options
+from src.ui.state_manager import persist_runtime_session
 
 logger = logging.getLogger(__name__)
 
 __all__ = ["render_evaluation"]
-
-
-def _persist_runtime_session() -> None:
-    """保存运行时会话（与 app.py 中的版本保持一致）。
-    
-    注意：此函数与 app.py._persist_runtime_session 功能重复，
-    但因 Streamlit 的模块导入限制无法直接复用。
-    两处修改需同步维护。
-    """
-    engine = st.session_state.engine
-    if engine is None:
-        return
-
-    save_dir = Path(settings.KG_SAVE_DIR)
-    engine_file = runtime_engine_path(save_dir)
-    engine.save_game(str(engine_file))
-
-    payload = {
-        "version": 1,
-        "genre": engine.genre,
-        "history": st.session_state.history,
-        "consistency_history": st.session_state.consistency_history,
-        "kg_html": st.session_state.kg_html,
-        "options": serialize_options(st.session_state.options),
-        "nlu_debug": st.session_state.nlu_debug,
-        "chat_fold_mode": st.session_state.chat_fold_mode,
-        "last_elapsed": st.session_state.last_elapsed,
-        "intent_model_path": st.session_state.intent_model_path,
-        "kg_conflict_resolution": st.session_state.kg_conflict_resolution,
-        "kg_extraction_mode": st.session_state.kg_extraction_mode,
-        "kg_importance_mode": st.session_state.kg_importance_mode,
-        "kg_summary_mode": st.session_state.kg_summary_mode,
-        "eval_result": st.session_state.eval_result,
-        "eval_auto": st.session_state.eval_auto,
-        "eval_llm": st.session_state.eval_llm,
-        "eval_prev_auto": st.session_state.eval_prev_auto,
-        "eval_prev_llm": st.session_state.eval_prev_llm,
-        "eval_at": st.session_state.eval_at,
-        "engine_file": str(engine_file),
-    }
-    save_runtime_session(save_dir, payload)
 
 
 def _run_evaluation() -> tuple[str, dict, dict]:
@@ -140,7 +97,7 @@ def render_evaluation() -> None:
             st.session_state.eval_auto = auto_scores
             st.session_state.eval_llm = llm_scores
             st.session_state.eval_at = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-            _persist_runtime_session()
+            persist_runtime_session()
 
     if st.session_state.eval_result:
         if st.session_state.eval_auto and st.session_state.eval_llm:

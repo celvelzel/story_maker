@@ -5,7 +5,7 @@ REM llama.cpp Local API Server Launcher
 REM 启动本地 llama-server (OpenAI 兼容 API)
 REM 使用 Qwen3-4B 量化模型，适合 CPU 推理
 
-cd /d "%~dp0.."
+cd /d "%~dp0\..\.."
 
 set "LLAMA_BIN=llama.cpp-bin\llama-server.exe"
 set "MODEL_PATH=models\qwen-gguf\qwen3-4b-q4_k_m.gguf"

@@ -2,9 +2,10 @@
 set -e
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-PROJECT_DIR="$(dirname "$SCRIPT_DIR")"
+PROJECT_DIR="$(cd "$SCRIPT_DIR/../.." && pwd)"
 VENV_DIR="$PROJECT_DIR/.venv"
 MODEL_PATH="$PROJECT_DIR/models/nlg/merged_model_Qwen3-4B-Instruct-2507/"
+SERVER_SCRIPT="$PROJECT_DIR/scripts/inference/local_inference_server.py"
 LOG_DIR="$PROJECT_DIR/logs"
 LOG_FILE="$LOG_DIR/inference_server_$(date +%Y%m%d_%H%M%S).log"
 
@@ -24,7 +25,7 @@ echo "Starting local inference server..."
 echo "Model: $MODEL_PATH"
 echo "Log: $LOG_FILE"
 
-"$VENV_DIR/bin/python" "$SCRIPT_DIR/local_inference_server.py" \
+"$VENV_DIR/bin/python" "$SERVER_SCRIPT" \
     --model_path "$MODEL_PATH" \
     --port 8000 \
     --host 0.0.0.0 \

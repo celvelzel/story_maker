@@ -125,6 +125,15 @@ for _w in _MAGIC_WORDS:
     _ALL_TYPED_WORDS[_w] = "item"  # Magic items → item type
 
 
+def typed_word(word: str) -> Optional[str]:
+    """Return the entity type of a word the extractor knows, or None.
+
+    The word lists are the vocabulary of the extractor and stay inside it.
+    What the other packages need is the answer, not the lists.
+    """
+    return _ALL_TYPED_WORDS.get(word.lower())
+
+
 class EntityExtractor:
     """spaCy NER + noun-phrase extraction with type inference and KG context.
     
@@ -287,7 +296,7 @@ class EntityExtractor:
 
     def _infer_type(self, word: str) -> Optional[str]:
         """Infer entity type from a single word."""
-        return _ALL_TYPED_WORDS.get(word.lower())
+        return typed_word(word)
 
     def _infer_chunk_type(self, chunk_text: str) -> Optional[str]:
         """Infer entity type from a noun phrase chunk by checking all words."""

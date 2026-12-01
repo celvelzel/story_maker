@@ -15,14 +15,15 @@
 from __future__ import annotations
 
 import logging
-import inspect
 import time
 from typing import Dict, List, Optional, Tuple
+
+from .model_runtime import TransformerModelMixin
 
 logger = logging.getLogger(__name__)
 
 
-class IntentClassifier:
+class IntentClassifier(TransformerModelMixin):
     """Classify player input into one of 8 intent categories.
 
     将玩家输入分类为 8 个意图类别之一。
@@ -111,28 +112,6 @@ class IntentClassifier:
         self._reset_model_state()
         self.backend = "rule_fallback"
 
-    def _check_transformers_version(self) -> None:
-        """Warn if transformers version is outside tested range."""
-        try:
-            import transformers
-            v = getattr(transformers, "__version__", "unknown")
-            major = int(v.split(".")[0])
-            minor = int(v.split(".")[1])
-            if major > 4 or (major == 4 and minor >= 50):
-                logger.warning(
-                    "transformers %s detected – version >= 4.50 may have breaking changes "
-                    "in model/tokenizer compatibility. Tested range: 4.40–4.49.",
-                    v,
-                )
-        except Exception:
-            pass
-
-    def _reset_model_state(self) -> None:
-        """Reset model, tokenizer, and device to clean state."""
-        self.model = None
-        self.tokenizer = None
-        self.device = None
-
     # ── prediction ────────────────────────────────────────
     def predict(self, text: str) -> Dict[str, object]:
         """Return ``{"intent": str, "confidence": float}``.
@@ -171,20 +150,6 @@ class IntentClassifier:
             idx = torch.argmax(probs, dim=-1).item()
             confidence = probs[0][idx].item()
         return {"intent": settings.INTENT_LABELS[idx], "confidence": round(confidence, 4)}
-
-    def _filter_model_inputs(self, inputs):
-        """Filter tokenizer outputs to parameters accepted by model.forward."""
-        signature = inspect.signature(self.model.forward)
-        parameters = signature.parameters
-        accepts_kwargs = any(
-            parameter.kind == inspect.Parameter.VAR_KEYWORD
-            for parameter in parameters.values()
-        )
-        if accepts_kwargs:
-            return inputs
-
-        allowed_keys = set(parameters.keys())
-        return {key: value for key, value in inputs.items() if key in allowed_keys}
 
     # ── keyword fallback ──────────────────────────────────
     def rule_fallback(self, text: str) -> Dict[str, object]:

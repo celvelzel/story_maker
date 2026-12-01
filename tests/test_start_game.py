@@ -1,54 +1,46 @@
-"""Test Start New Game flow"""
-import sys
-import os
+"""Start-game flow contract.
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+This file used to be a manual script: importing it created an engine, called
+``start_game()`` and printed the result, so a pytest run silently exercised the
+real model client and the real save directory. It is now a real test with a
+mocked model client and a redirected save directory.
+"""
 
-print("=" * 60)
-print("TESTING START NEW GAME FLOW")
-print("=" * 60)
+from unittest.mock import patch
 
-# Test 1: Create engine and start game
-print("\n1. Creating GameEngine and starting game...")
-from src.engine.game_engine import GameEngine
+import pytest
 
-try:
-    engine = GameEngine(genre="fantasy")
-    print(f"   - Engine created: {engine is not None}")
-    
+from config import settings
+from src.engine.game_engine import GameEngine, TurnResult
+
+
+def _chat_json_router(messages, **kwargs):
+    text = str(messages).lower()
+    if "option" in text:
+        return {
+            "options": [
+                {"text": "Explore the glade", "intent_hint": "explore", "risk_level": "low"},
+            ]
+        }
+    return {"entities": [{"name": "Glade", "type": "location"}], "relations": []}
+
+
+@pytest.fixture(autouse=True)
+def _redirect_saves(tmp_path, monkeypatch):
+    monkeypatch.setattr(settings, "KG_SAVE_DIR", tmp_path)
+
+
+@patch("src.utils.api_client.llm_client")
+def test_start_game_produces_story_options_and_graph(mock_llm):
+    mock_llm.chat.return_value = "You stand at the edge of a dark forest."
+    mock_llm.chat_json.side_effect = _chat_json_router
+
+    # NLU is not part of the opening flow, and the default engine lifecycle
+    # loads the optional models eagerly, which would reach the network.
+    engine = GameEngine(genre="fantasy", auto_load_nlu=False)
     result = engine.start_game()
-    print(f"   - Game started successfully!")
-    print(f"   - story_text length: {len(result.story_text)}")
-    print(f"   - options count: {len(result.options)}")
-    print(f"   - kg_html length: {len(result.kg_html)}")
-    print(f"   - kg_html is truthy: {bool(result.kg_html)}")
-    
-    # Test 2: Check kg_html content
-    print(f"\n2. Checking kg_html content...")
-    print(f"   - First 200 chars: {result.kg_html[:200]}")
-    
-    # Test 3: Simulate sidebar rendering
-    print(f"\n3. Simulating sidebar rendering...")
-    kg_html = result.kg_html
-    
-    if kg_html or engine:
-        print(f"   - Outer condition: TRUE")
-        if kg_html:
-            print(f"   -> Would render cached kg_html")
-        elif engine:
-            print(f"   -> Would render kg_html from engine (fallback)")
-    else:
-        print(f"   - Outer condition: FALSE")
-        print(f"   -> Would show fallback message")
-    
-    print("\n" + "=" * 60)
-    print("TEST PASSED")
-    print("=" * 60)
-    
-except Exception as e:
-    print(f"\n[FAIL] Test failed: {e}")
-    import traceback
-    traceback.print_exc()
-    print("\n" + "=" * 60)
-    print("TEST FAILED")
-    print("=" * 60)
+
+    assert isinstance(result, TurnResult)
+    assert result.story_text
+    assert result.options
+    assert result.kg_html

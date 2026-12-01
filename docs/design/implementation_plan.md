@@ -111,7 +111,7 @@ story_maker/
 │   └── evaluation/
 │       ├── __init__.py
 │       ├── metrics.py            # Distinct-n、Self-BLEU 等
-│       ├── consistency_eval.py   # 一致性评估指标
+│       ├── benchmark.py          # 评测报告共用的统计与格式化
 │       └── llm_judge.py          # LLM-as-Judge 评估
 │
 ├── tests/                        # 综合测试套件

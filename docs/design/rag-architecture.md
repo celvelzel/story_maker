@@ -1,6 +1,6 @@
 # StoryWeaver RAG Contract
 
-状态：冻结的升级 ADR（G0）  
+状态：冻结的升级 ADR（G0），2026-12-01 修订 point id 规则  
 日期：2026-09-19
 
 ## 领域对象
@@ -19,9 +19,22 @@ active  -> superseded
 
 摄取由 `LoreIngestionService` 编排：先以短事务写入 `pending`，再进入 `indexing`；解析、确定性切片和向量写入完成后才标记 `active`。相同 world/document/checksum/config fingerprint 的重传直接返回已有 active 版本；同一文档的新 active 版本会将旧版本标为 `superseded` 并移除旧向量。
 
+可见性的权威来源是文档表，不是向量 payload 里的 `status` 副本。读者按文档表中处于 `active` 的版本集合过滤向量库，过滤条件在向量库内部执行。发布与清理的顺序、失败语义和并发胜者规则见 [资料发布与可见性契约](lore-publication-contract.md)。
+
 ## Qdrant payload 与 point id
 
-Payload 至少包含 `world_id`、`document_id`、`version_id`、`chunk_id`、`ordinal`、`filename`、`media_type`、`section`、`page`、`text`、`checksum`、`embedding_model`、`embedding_version`、`embedding_dimension`、`config_fingerprint` 和 `created_at`。Point id 由稳定的 `world_id/version_id/chunk_id` 规范化字符串计算 SHA-256 后截取，重建时不变。
+Payload 至少包含 `world_id`、`document_id`、`version_id`、`chunk_id`、`ordinal`、`filename`、`media_type`、`section`、`page`、`text`、`checksum`、`embedding_model`、`embedding_version`、`embedding_dimension`、`config_fingerprint` 和 `created_at`。
+
+Point id 由稳定的 `world_id/version_id/chunk_id` 规范化字符串计算 SHA-256 后，**取前 32 位十六进制并折叠成 UUID**（`uuid.UUID(hex=digest[:32])`），重建时不变。
+
+> 2026-12-01 修订。原规则是直接使用 SHA-256 的十六进制截断值。实测（Qdrant 1.12.5）：Qdrant 的 point id 只接受无符号整数或 UUID，十六进制字符串会被拒绝：
+>
+> ```text
+> 400 (Bad Request): value 4a9400fc...e251 is not a valid point ID,
+> valid values are either an unsigned integer or a UUID
+> ```
+>
+> 折叠成 UUID 后点 id 的推导来源不变，仍然是 `world_id/version_id/chunk_id` 的纯函数，重建索引时保持不变。由于旧规则在真实服务上无法写入，该路径此前没有产生过数据，改动不需要数据迁移。详见 [资料发布与可见性契约](lore-publication-contract.md)。
 
 ## 检索保证
 

@@ -16,7 +16,7 @@ class SearchWorldLoreArgs(BaseModel):
 def search_world_lore(args: SearchWorldLoreArgs, context: ToolContext) -> ToolResult:
     if context.retriever is None:
         return ToolResult(tool_call_id="pending", name="search_world_lore", ok=False, error=AgentErrorObject(code="retrieval_unavailable", stage="tool_execute", message="Lore retriever is not configured", retryable=True))
-    lore = context.retriever.search(args.query, world_id=(context.metadata or {}).get("world_id", context.session_id), top_k=args.top_k)
+    lore = context.retriever.search(args.query, world_id=context.scope, top_k=args.top_k)
     return ToolResult(tool_call_id="pending", name="search_world_lore", ok=True, data=lore.model_dump(mode="json"))
 
 

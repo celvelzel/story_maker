@@ -4,8 +4,6 @@ import json
 from pathlib import Path
 
 from tests.evaluation.quality_runner import (
-    BASELINE_REPORT_PATH,
-    LATEST_REPORT_PATH,
     BENCHMARK_PATH,
     compute_quality_metrics,
     load_benchmark_cases,
@@ -34,21 +32,23 @@ def test_compute_quality_metrics_deterministic_expected_as_predicted() -> None:
     assert metrics["consistency_rate"] == 1.0
 
 
-def test_run_baseline_generates_reports() -> None:
-    report = run(mode="baseline")
+def test_run_baseline_generates_reports(tmp_path: Path) -> None:
+    report = run(mode="baseline", report_dir=tmp_path)
     assert report["mode"] == "baseline"
 
-    assert BASELINE_REPORT_PATH.exists()
-    assert LATEST_REPORT_PATH.exists()
+    baseline_path = tmp_path / "baseline_quality.json"
+    latest_path = tmp_path / "latest_quality.json"
+    assert baseline_path.exists()
+    assert latest_path.exists()
 
-    baseline_json = json.loads(BASELINE_REPORT_PATH.read_text(encoding="utf-8"))
-    latest_json = json.loads(LATEST_REPORT_PATH.read_text(encoding="utf-8"))
+    baseline_json = json.loads(baseline_path.read_text(encoding="utf-8"))
+    latest_json = json.loads(latest_path.read_text(encoding="utf-8"))
     assert baseline_json["metrics"] == latest_json["metrics"]
 
 
-def test_run_compare_against_baseline_generates_delta() -> None:
-    run(mode="baseline")
-    report = run(mode="compare", against="baseline")
+def test_run_compare_against_baseline_generates_delta(tmp_path: Path) -> None:
+    run(mode="baseline", report_dir=tmp_path)
+    report = run(mode="compare", against="baseline", report_dir=tmp_path)
 
     assert report["mode"] == "compare"
     assert "delta" in report
@@ -59,7 +59,7 @@ def test_run_compare_against_baseline_generates_delta() -> None:
     assert report["delta"]["consistency_rate"] == 0.0
 
 
-def test_two_consecutive_baseline_runs_are_identical() -> None:
-    report1 = run(mode="baseline")
-    report2 = run(mode="baseline")
+def test_two_consecutive_baseline_runs_are_identical(tmp_path: Path) -> None:
+    report1 = run(mode="baseline", report_dir=tmp_path)
+    report2 = run(mode="baseline", report_dir=tmp_path)
     assert report1["metrics"] == report2["metrics"]

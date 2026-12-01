@@ -6,6 +6,7 @@ on:
 
 jobs:
   unit:
+    name: platform offline gate
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -14,7 +15,22 @@ jobs:
         with:
           python-version: "3.11"
       - run: pip install -r requirements-api.txt
-      - run: python -m pytest tests/agent tests/retrieval tests/api tests/persistence -q
+      - name: run the architecture gates
+        run: python -m pytest tests/architecture -q
+      - run: python -m pytest tests/agent tests/application tests/retrieval tests/api tests/persistence -q
+
+  legacy:
+    name: legacy offline gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install -r requirements-api.txt
+      - run: pip install streamlit
+      - run: python -m pytest tests/engine tests/evaluation tests/integration tests/kg tests/nlg tests/nlu tests/performance tests/utils tests/test_start_game.py tests/test_state_manager.py tests/test_rerun.py -m "not model and not network" -q
 
   migration:
     runs-on: ubuntu-latest
@@ -26,3 +42,73 @@ jobs:
           python-version: "3.11"
       - run: pip install -r requirements-api.txt
       - run: alembic upgrade head
+
+  postgres:
+    name: platform contract on postgres
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: storyweaver
+          POSTGRES_PASSWORD: storyweaver
+          POSTGRES_DB: storyweaver_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install -r requirements-api.txt
+      - name: apply the migrations on a clean database
+        run: alembic upgrade head
+        env:
+          DATABASE_URL: postgresql+psycopg://storyweaver:storyweaver@localhost:5432/storyweaver_test
+      - name: run the storage contract
+        run: python -m pytest tests/application tests/persistence -q
+        env:
+          TEST_DATABASE_URL: postgresql+psycopg://storyweaver:storyweaver@localhost:5432/storyweaver_test
+
+  qdrant:
+    name: platform contract on qdrant
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      qdrant:
+        # The same server image the deployment uses, so the contract is
+        # proven against the target and not against a newer server.
+        image: qdrant/qdrant:v1.12.5
+        ports:
+          - 6333:6333
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install -r requirements-api.txt
+      - name: wait for the server
+        run: |
+          python - <<'PY'
+          import time
+          import urllib.request
+
+          for _ in range(60):
+              try:
+                  urllib.request.urlopen("http://localhost:6333/readyz", timeout=2).read()
+                  break
+              except Exception:
+                  time.sleep(1)
+          else:
+              raise SystemExit("the Qdrant server did not become ready")
+          PY
+      - name: run the vector store contract
+        run: python -m pytest tests/retrieval/test_qdrant_store.py -q
+        env:
+          TEST_QDRANT_URL: http://localhost:6333

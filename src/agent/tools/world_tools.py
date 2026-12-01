@@ -1,15 +1,19 @@
 """Built-in world-state tools with strict allowlists."""
 from __future__ import annotations
 
-import hashlib
-import json
 from datetime import timedelta
 from typing import Any, Dict, Literal, Optional
 from uuid import uuid4
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from src.agent.contracts import AgentErrorObject, ConfirmationProposal, ToolResult, utc_now
+from src.agent.contracts import (
+    AgentErrorObject,
+    ConfirmationProposal,
+    ToolResult,
+    proposal_digest,
+    utc_now,
+)
 from src.agent.tools.base import ToolContext, ToolDefinition
 from src.engine.world_state_service import WorldQuery
 
@@ -41,8 +45,19 @@ def check_story_consistency(args: CheckConsistencyArgs, context: ToolContext) ->
     return ToolResult(tool_call_id="pending", name="check_story_consistency", ok=True, data=data)
 
 
-ENTITY_TYPES = {"person", "location", "item", "creature", "event"}
-RELATION_TYPES = {"located_at", "possesses", "ally_of", "enemy_of", "knows", "part_of", "caused_by", "has_attribute", "causes", "prevents", "enables", "follows"}
+#: The types an Agent may write.  This is the write permission of the tool,
+#: not the vocabulary of the world.  The vocabulary lives in
+#: ``settings.KG_ENTITY_TYPES`` and ``settings.KG_RELATION_TYPES`` and may
+#: grow when the world needs a new kind of fact; a new type never grants the
+#: Agent the right to write it, and a removed type never takes a permission
+#: away.  The two sets only have to stay compatible: every type the Agent
+#: may write must also be one the knowledge graph can store without
+#: degrading it.
+WRITABLE_ENTITY_TYPES = frozenset({"person", "location", "item", "creature", "event"})
+WRITABLE_RELATION_TYPES = frozenset({
+    "located_at", "possesses", "ally_of", "enemy_of", "knows", "part_of",
+    "caused_by", "has_attribute", "causes", "prevents", "enables", "follows",
+})
 
 
 class UpdateWorldStateArgs(BaseModel):
@@ -62,18 +77,17 @@ class UpdateWorldStateArgs(BaseModel):
 
 
 def update_world_state(args: UpdateWorldStateArgs, context: ToolContext) -> ToolResult:
-    if args.operation == "upsert_entity" and (not args.name or args.entity_type not in ENTITY_TYPES):
+    if args.operation == "upsert_entity" and (not args.name or args.entity_type not in WRITABLE_ENTITY_TYPES):
         return _invalid("upsert_entity requires an allowlisted name and entity_type")
     if args.operation == "set_entity_status" and (not args.name or not args.status):
         return _invalid("set_entity_status requires name and status")
-    if args.operation == "upsert_relation" and (not args.source or not args.target or args.relation not in RELATION_TYPES):
+    if args.operation == "upsert_relation" and (not args.source or not args.target or args.relation not in WRITABLE_RELATION_TYPES):
         return _invalid("upsert_relation requires source, target and allowlisted relation")
     canonical = args.model_dump(exclude_none=True)
-    digest = hashlib.sha256(json.dumps(canonical, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
     proposal = ConfirmationProposal(
         confirmation_id=str(uuid4()), run_id=context.run_id, session_id=context.session_id,
         tool_call_id="pending", tool_name="update_world_state", canonical_arguments=canonical,
-        proposal_hash=digest, expected_world_version=args.expected_world_version,
+        proposal_hash=proposal_digest(canonical), expected_world_version=args.expected_world_version,
         idempotency_key=args.idempotency_key, expires_at=utc_now() + timedelta(minutes=10),
     )
     return ToolResult(tool_call_id="pending", name="update_world_state", ok=True, data={"requires_confirmation": True, "proposal": proposal.model_dump(mode="json")})

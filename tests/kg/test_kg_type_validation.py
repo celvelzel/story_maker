@@ -2,48 +2,48 @@
 import pytest
 from unittest.mock import patch
 
-from src.knowledge_graph.relation_extractor import _normalize_type, RelationExtractor
+from src.knowledge_graph.relation_extractor import normalize_type, RelationExtractor
 from src.knowledge_graph.graph import KnowledgeGraph
 
 
 class TestNormalizeType:
-    """Test _normalize_type function."""
+    """Test the normalisation of an entity type."""
 
     def test_exact_match(self):
-        assert _normalize_type("person") == "person"
-        assert _normalize_type("location") == "location"
-        assert _normalize_type("item") == "item"
-        assert _normalize_type("creature") == "creature"
-        assert _normalize_type("event") == "event"
+        assert normalize_type("person") == "person"
+        assert normalize_type("location") == "location"
+        assert normalize_type("item") == "item"
+        assert normalize_type("creature") == "creature"
+        assert normalize_type("event") == "event"
 
     def test_case_insensitive(self):
-        assert _normalize_type("PERSON") == "person"
-        assert _normalize_type("Location") == "location"
-        assert _normalize_type("ITEM") == "item"
+        assert normalize_type("PERSON") == "person"
+        assert normalize_type("Location") == "location"
+        assert normalize_type("ITEM") == "item"
 
     def test_synonym_mapping(self):
-        assert _normalize_type("character") == "person"
-        assert _normalize_type("npc") == "person"
-        assert _normalize_type("weapon") == "item"
-        assert _normalize_type("place") == "location"
-        assert _normalize_type("animal") == "creature"
-        assert _normalize_type("quest") == "event"
-        assert _normalize_type("monster") == "creature"
+        assert normalize_type("character") == "person"
+        assert normalize_type("npc") == "person"
+        assert normalize_type("weapon") == "item"
+        assert normalize_type("place") == "location"
+        assert normalize_type("animal") == "creature"
+        assert normalize_type("quest") == "event"
+        assert normalize_type("monster") == "creature"
 
     def test_unknown_returns_unknown(self):
-        assert _normalize_type("foobar") == "unknown"
-        assert _normalize_type("xyz") == "unknown"
+        assert normalize_type("foobar") == "unknown"
+        assert normalize_type("xyz") == "unknown"
 
     def test_empty_returns_unknown(self):
-        assert _normalize_type("") == "unknown"
-        assert _normalize_type("   ") == "unknown"
+        assert normalize_type("") == "unknown"
+        assert normalize_type("   ") == "unknown"
 
     def test_thing_maps_to_item(self):
-        assert _normalize_type("thing") == "item"
-        assert _normalize_type("object") == "item"
+        assert normalize_type("thing") == "item"
+        assert normalize_type("object") == "item"
 
     def test_whitespace_stripped(self):
-        assert _normalize_type("  person  ") == "person"
+        assert normalize_type("  person  ") == "person"
 
 
 class TestKGEntityTypeValidation:

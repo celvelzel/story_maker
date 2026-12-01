@@ -12,7 +12,7 @@ import sys
 from pathlib import Path
 from typing import Any, Dict, List, Tuple
 
-DATA_DIR = Path(__file__).parent.parent / "data" / "nlg_dataset"
+DATA_DIR = Path(__file__).resolve().parents[2] / "data" / "nlg_dataset"
 OUTPUT_FILE = DATA_DIR / "combined_all.jsonl"
 
 # Known-good system prompt content (the exact text between "content": " and ")

@@ -119,7 +119,6 @@ flowchart LR
 
   STORY --> JUDGE[src/evaluation/llm_judge.py]
   OPT --> MET[src/evaluation/metrics.py]
-  GRAPH --> CONS[src/evaluation/consistency_eval.py]
 
   STORY --> OUT[UI Output: Story + Options + KG Visual]
   OPT --> OUT
@@ -139,7 +138,7 @@ flowchart LR
   class PROMPT,STORY,OPT nlg;
   class RE,GRAPH,CONFLICT,VIS kg;
   class CFG,API util;
-  class JUDGE,MET,CONS eval;
+  class JUDGE,MET eval;
       </div>
     </div>
   </div>

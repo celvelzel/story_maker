@@ -3,9 +3,12 @@
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).parent.parent))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from src.evaluation.llm_judge import judge
+from src.utils.console import use_safe_console
+
+use_safe_console()
 
 sample_transcript = """Narrator: You awaken in the root-choked hollow of an ancient oak, its bark gnarled like the knuckles of a sleeping giant. Moonlight filters through a canopy of silver leaves, casting shifting patterns on the mossy ground where you lie. The air is cool and carries the scent of damp earth and distant rain, while the forest around you hums with the chorus of crickets and the occasional hoot of an unseen owl. A faint, ethereal glow pulses from a crack in the tree's trunk, revealing a sliver of light within.
 

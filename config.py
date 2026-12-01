@@ -6,9 +6,13 @@ StoryWeaver 项目全局配置文件。
 from pathlib import Path
 from typing import List
 
+from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings
 
-from pydantic import Field
+#: The models the traditional entry point talks to.  An empty environment
+#: value means "not configured" and falls back to these.
+DEFAULT_OPENAI_MODEL = "mimo-v2-flash"
+DEFAULT_MIMO_MODEL = "mimo-v2-flash"
 
 
 class Settings(BaseSettings):
@@ -27,8 +31,8 @@ class Settings(BaseSettings):
     # OpenAI / LLM API 配置
     OPENAI_API_KEY: str = Field(default="", description="OpenAI API key")  # API 密钥
     OPENAI_BASE_URL: str = Field(default="", description="OpenAI-compatible API base URL (e.g. https://your-server.com/v1)")  # API 基础 URL，支持兼容 OpenAI 的第三方服务
-    OPENAI_MODEL: str = "mimo-v2-flash"  # 使用的模型名称（默认 / 本地兼容）
-    MIMO_MODEL: str = "mimo-v2-flash"  # Mimo API 专用模型名称
+    OPENAI_MODEL: str = DEFAULT_OPENAI_MODEL  # 使用的模型名称（默认 / 本地兼容）
+    MIMO_MODEL: str = DEFAULT_MIMO_MODEL  # Mimo API 专用模型名称
     OPENAI_MAX_TOKENS: int = 1024  # 最大生成 token 数
     OPENAI_TEMPERATURE: float = 0.85  # 温度参数，控制生成随机性（0-1）
     
@@ -36,6 +40,18 @@ class Settings(BaseSettings):
     # Mimo 云 API 专用配置（与 OPENAI_* 解耦）
     MIMO_API_KEY: str = Field(default="", description="Mimo API key")
     MIMO_BASE_URL: str = Field(default="", description="Mimo API base URL")
+
+    @field_validator("OPENAI_MODEL", mode="after")
+    @classmethod
+    def _the_openai_model_is_never_empty(cls, value: str) -> str:
+        """An empty model name would ask the provider for nothing."""
+        return value.strip() or DEFAULT_OPENAI_MODEL
+
+    @field_validator("MIMO_MODEL", mode="after")
+    @classmethod
+    def _the_mimo_model_is_never_empty(cls, value: str) -> str:
+        """An empty model name would ask the provider for nothing."""
+        return value.strip() or DEFAULT_MIMO_MODEL
     
     # ── Timeout Config ─────────────────────────────────────
     # 超时配置（秒）
@@ -71,6 +87,9 @@ class Settings(BaseSettings):
     # Options: "local" (uses OPENAI_BASE_URL for local Qwen3-4B)
     #          "api" (uses OPENAI_API_KEY + OPENAI_BASE_URL for Mimo API)
     #          "hybrid" (uses Qwen3 for creative tasks, Mimo for structured tasks)
+    # 注意：当前运行路径不读取这个值。故事、选项、关系抽取和冲突仲裁都
+    # 直接使用 src/utils/api_client.py 的 llm_client 单例（云端客户端）。
+    # 把混合路由接上属于行为变更，见 D07。
     NUM_OPTIONS: int = 3  # 每次生成的玩家选项数量
 
     # ── Knowledge Graph Config ────────────────────────────

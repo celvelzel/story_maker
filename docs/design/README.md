@@ -7,6 +7,14 @@ This directory contains technical design documents and architecture specificatio
 ### Core Architecture
 
 - [架构治理实施计划（中文）](architecture-governance-plan.zh.md) — Current dependency and state ownership maps, migration batches, decision log, and verification criteria.
+- [应用用例层 ADR](application-use-cases.md) — HTTP 无关的会话、回合与确认用例，事务边界和错误码契约。
+- [持久化结构契约 ADR](persistence-schema-contract.md) — 幂等键的作用域、ORM 与 Alembic 的结构一致性门禁和收敛迁移。
+- [资料发布与可见性契约 ADR](lore-publication-contract.md) — 文档表是可见性的唯一权威，摄取与清理的顺序边界。
+- [世界契约与工具依赖边界 ADR](world-contract-and-tool-boundaries.md) — 世界的词汇、抽取别名与 Agent 写权限的分离。
+- [引擎、图谱与界面边界 ADR](engine-graph-ui-boundaries.md) — 图查询与渲染归图所有，界面只调用引擎公开方法。
+- [模型、配置与失败面契约 ADR](model-and-configuration-contract.md) — 两个入口的装配点、失败报告口径与 `NLG_MODE` 的实际状态。
+- [架构门禁与启动入口 ADR](architecture-gates-and-launcher.md) — 依赖方向与框架归属写成机器可执行的契约；启动器的唯一主体。
+- [工具调用审计落库确认单（D05）](tool-call-audit-confirmation.md) — 待产品勾选：存什么参数与结果、保留多久、幂等键粒度；确认后即可接线落库。
 - **[entity-importance.md](entity-importance.md)** — Knowledge graph entity importance scoring for pruning. Supports three modes: `composite` (default), `incremental`, and `degree_only`.
 - **[nlg-local-model-finetuning.md](nlg-local-model-finetuning.md)** — Local LLM integration and fine-tuning deployment plan for the NLG module.
 - **[hybrid-nlg-architecture.md](hybrid-nlg-architecture.md)** — Hybrid NLG routing: task-based routing between local Qwen3 and Mimo Cloud API. Controlled by `NLG_MODE` config.

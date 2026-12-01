@@ -9,9 +9,10 @@ from __future__ import annotations
 from copy import deepcopy
 from datetime import datetime
 from threading import RLock
-from typing import Any, Dict, Optional
+from typing import Any, Callable, Dict, Optional
 
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
 from src.agent.contracts import AgentRun, ConfirmationProposal, ToolCall, ToolResult
@@ -26,8 +27,10 @@ from .models import (
     WorldStateModel,
 )
 from .ports import (
+    ConfirmationAlreadyActed,
     ConfirmationRecord,
     DocumentVersionRecord,
+    DuplicateIdempotencyKey,
     MessageRecord,
     SessionRecord,
     ToolCallRecord,
@@ -36,7 +39,14 @@ from .ports import (
 )
 
 
-class _MemoryState:
+class InMemoryState:
+    """Shared state behind the in-memory repositories.
+
+    The state is public so that an application entry point can build a
+    factory over one shared set of repositories without reaching into
+    private module internals.
+    """
+
     def __init__(self) -> None:
         self.lock = RLock()
         self.sessions: Dict[str, SessionRecord] = {}
@@ -48,15 +58,56 @@ class _MemoryState:
         self.documents: Dict[str, DocumentVersionRecord] = {}
 
 
+class _UndoJournal:
+    """Records how to undo the writes of one unit of work.
+
+    The in-memory backend has to behave like the SQL one when a unit of
+    work fails halfway: the writes it already made must disappear, and only
+    the keys it touched, so a concurrent session keeps its own data.
+    """
+
+    def __init__(self) -> None:
+        self._entries: list[Callable[[], None]] = []
+
+    def record(self, undo: Callable[[], None]) -> None:
+        self._entries.append(undo)
+
+    def rollback(self) -> None:
+        while self._entries:
+            self._entries.pop()()
+
+    def clear(self) -> None:
+        self._entries.clear()
+
+
+def _undo_restore(store: Dict[str, Any], key: str, previous: Any) -> None:
+    """Put one key back to the value it had before this unit of work."""
+    if previous is None:
+        store.pop(key, None)
+    else:
+        store[key] = previous
+
+
+def _undo_remove_item(items: list[Any], item: Any) -> None:
+    """Remove one appended item again, matched by identity."""
+    for index in range(len(items) - 1, -1, -1):
+        if items[index] is item:
+            del items[index]
+            return
+
+
 class _MemorySessions:
-    def __init__(self, state: _MemoryState):
+    def __init__(self, state: InMemoryState, undo: _UndoJournal):
         self.state = state
+        self.undo = undo
 
     def create(self, record: SessionRecord) -> SessionRecord:
         with self.state.lock:
             if record.session_id in self.state.sessions:
                 raise ValueError("session already exists")
+            previous = self.state.sessions.get(record.session_id)
             self.state.sessions[record.session_id] = record.model_copy(deep=True)
+            self.undo.record(lambda: _undo_restore(self.state.sessions, record.session_id, previous))
             return record.model_copy(deep=True)
 
     def get(self, session_id: str) -> Optional[SessionRecord]:
@@ -68,17 +119,22 @@ class _MemorySessions:
         with self.state.lock:
             if record.session_id not in self.state.sessions:
                 raise ValueError("session does not exist")
+            previous = self.state.sessions.get(record.session_id)
             self.state.sessions[record.session_id] = record.model_copy(deep=True)
+            self.undo.record(lambda: _undo_restore(self.state.sessions, record.session_id, previous))
             return record.model_copy(deep=True)
 
 
 class _MemoryMessages:
-    def __init__(self, state: _MemoryState):
+    def __init__(self, state: InMemoryState, undo: _UndoJournal):
         self.state = state
+        self.undo = undo
 
     def append(self, record: MessageRecord) -> MessageRecord:
         with self.state.lock:
-            self.state.messages.setdefault(record.session_id, []).append(record.model_copy(deep=True))
+            stored = record.model_copy(deep=True)
+            self.state.messages.setdefault(record.session_id, []).append(stored)
+            self.undo.record(lambda: _undo_remove_item(self.state.messages.get(record.session_id, []), stored))
             return record.model_copy(deep=True)
 
     def recent(self, session_id: str, limit: int):
@@ -88,14 +144,19 @@ class _MemoryMessages:
 
 
 class _MemoryRuns:
-    def __init__(self, state: _MemoryState):
+    def __init__(self, state: InMemoryState, undo: _UndoJournal):
         self.state = state
+        self.undo = undo
 
     def create(self, run: AgentRun) -> AgentRun:
         with self.state.lock:
             if run.run_id in self.state.runs:
                 raise ValueError("run already exists")
+            if run.idempotency_key and self._has_idempotency_key(run.session_id, run.idempotency_key):
+                raise DuplicateIdempotencyKey("run already exists for this idempotency key")
+            previous = self.state.runs.get(run.run_id)
             self.state.runs[run.run_id] = run.model_copy(deep=True)
+            self.undo.record(lambda: _undo_restore(self.state.runs, run.run_id, previous))
             return run.model_copy(deep=True)
 
     def get(self, run_id: str) -> Optional[AgentRun]:
@@ -107,7 +168,9 @@ class _MemoryRuns:
         with self.state.lock:
             if run.run_id not in self.state.runs:
                 raise ValueError("run does not exist")
+            previous = self.state.runs.get(run.run_id)
             self.state.runs[run.run_id] = run.model_copy(deep=True)
+            self.undo.record(lambda: _undo_restore(self.state.runs, run.run_id, previous))
             return run.model_copy(deep=True)
 
     def find_by_idempotency(self, session_id: str, idempotency_key: str) -> Optional[AgentRun]:
@@ -119,13 +182,22 @@ class _MemoryRuns:
 
     def record_tool_call(self, record: ToolCallRecord) -> ToolCallRecord:
         with self.state.lock:
+            previous = self.state.tool_calls.get(record.tool_call.id)
             self.state.tool_calls[record.tool_call.id] = record.model_copy(deep=True)
+            self.undo.record(lambda: _undo_restore(self.state.tool_calls, record.tool_call.id, previous))
             return record.model_copy(deep=True)
+
+    def _has_idempotency_key(self, session_id: str, idempotency_key: str) -> bool:
+        return any(
+            run.session_id == session_id and run.idempotency_key == idempotency_key
+            for run in self.state.runs.values()
+        )
 
 
 class _MemoryWorlds:
-    def __init__(self, state: _MemoryState):
+    def __init__(self, state: InMemoryState, undo: _UndoJournal):
         self.state = state
+        self.undo = undo
 
     def get(self, session_id: str) -> Optional[WorldStateRecord]:
         with self.state.lock:
@@ -138,19 +210,24 @@ class _MemoryWorlds:
             current_version = current.version if current else 0
             if current_version != expected_version:
                 raise ValueError(f"world version conflict: expected {expected_version}, current {current_version}")
+            previous = self.state.worlds.get(record.session_id)
             self.state.worlds[record.session_id] = record.model_copy(deep=True)
+            self.undo.record(lambda: _undo_restore(self.state.worlds, record.session_id, previous))
             return record.model_copy(deep=True)
 
 
 class _MemoryConfirmations:
-    def __init__(self, state: _MemoryState):
+    def __init__(self, state: InMemoryState, undo: _UndoJournal):
         self.state = state
+        self.undo = undo
 
     def create(self, record: ConfirmationRecord) -> ConfirmationRecord:
         with self.state.lock:
             if record.proposal.confirmation_id in self.state.confirmations:
                 raise ValueError("confirmation already exists")
+            previous = self.state.confirmations.get(record.proposal.confirmation_id)
             self.state.confirmations[record.proposal.confirmation_id] = record.model_copy(deep=True)
+            self.undo.record(lambda: _undo_restore(self.state.confirmations, record.proposal.confirmation_id, previous))
             return record.model_copy(deep=True)
 
     def get(self, confirmation_id: str) -> Optional[ConfirmationRecord]:
@@ -164,23 +241,28 @@ class _MemoryConfirmations:
             if record is None:
                 raise ValueError("confirmation not found")
             if record.proposal.status != "pending" or record.acted_at is not None:
-                raise ValueError("confirmation can only be acted once")
+                raise ConfirmationAlreadyActed("confirmation can only be acted once")
+            previous = self.state.confirmations.get(confirmation_id)
             acted = record.model_copy(deep=True)
             acted.proposal = acted.proposal.model_copy(update={"status": status})
             acted.acted_at = acted_at
             self.state.confirmations[confirmation_id] = acted
+            self.undo.record(lambda: _undo_restore(self.state.confirmations, confirmation_id, previous))
             return acted.model_copy(deep=True)
 
 
 class _MemoryDocuments:
-    def __init__(self, state: _MemoryState):
+    def __init__(self, state: InMemoryState, undo: _UndoJournal):
         self.state = state
+        self.undo = undo
 
     def create(self, record: DocumentVersionRecord) -> DocumentVersionRecord:
         with self.state.lock:
             if record.version_id in self.state.documents:
                 raise ValueError("document version already exists")
+            previous = self.state.documents.get(record.version_id)
             self.state.documents[record.version_id] = record.model_copy(deep=True)
+            self.undo.record(lambda: _undo_restore(self.state.documents, record.version_id, previous))
             return record.model_copy(deep=True)
 
     def get(self, version_id: str) -> Optional[DocumentVersionRecord]:
@@ -204,34 +286,57 @@ class _MemoryDocuments:
             record = self.state.documents.get(version_id)
             if record is None:
                 raise ValueError("document version not found")
+            previous = self.state.documents.get(version_id)
             updated = record.model_copy(update={"status": status, "error": error})
             self.state.documents[version_id] = updated
+            self.undo.record(lambda: _undo_restore(self.state.documents, version_id, previous))
             return updated.model_copy(deep=True)
 
 
 class InMemoryUnitOfWork:
-    """Shared in-memory repositories with atomic check/update operations."""
+    """Shared in-memory repositories with atomic check/update operations.
 
-    def __init__(self, state: _MemoryState | None = None):
-        state = state or _MemoryState()
-        self.sessions = _MemorySessions(state)
-        self.messages = _MemoryMessages(state)
-        self.runs = _MemoryRuns(state)
-        self.worlds = _MemoryWorlds(state)
-        self.confirmations = _MemoryConfirmations(state)
-        self.documents = _MemoryDocuments(state)
+    The unit of work behaves like the SQL one: writes become visible when
+    the work is committed, and a unit of work that fails or is rolled back
+    leaves no half-written state behind.
+    """
+
+    def __init__(self, state: InMemoryState | None = None):
+        state = state or InMemoryState()
+        self.state = state
+        self._undo = _UndoJournal()
+        self.sessions = _MemorySessions(state, self._undo)
+        self.messages = _MemoryMessages(state, self._undo)
+        self.runs = _MemoryRuns(state, self._undo)
+        self.worlds = _MemoryWorlds(state, self._undo)
+        self.confirmations = _MemoryConfirmations(state, self._undo)
+        self.documents = _MemoryDocuments(state, self._undo)
 
     def __enter__(self) -> "InMemoryUnitOfWork":
         return self
 
     def __exit__(self, exc_type: Any, exc_value: Any, traceback: Any) -> None:
+        if exc_type is not None:
+            self.rollback()
         return None
 
     def commit(self) -> None:
-        return None
+        self._undo.clear()
 
     def rollback(self) -> None:
-        return None
+        with self.state.lock:
+            self._undo.rollback()
+
+
+def create_in_memory_uow_factory() -> Callable[[], InMemoryUnitOfWork]:
+    """Return a factory over one shared in-memory state.
+
+    Every call returns a new unit of work, but all of them read and write
+    the same repositories, which is what the offline demo needs to keep a
+    session alive between requests.
+    """
+    state = InMemoryState()
+    return lambda: InMemoryUnitOfWork(state)
 
 
 def _session_record(row: SessionModel) -> SessionRecord:
@@ -284,8 +389,13 @@ class _SqlRuns:
         self.db = db
 
     def create(self, run: AgentRun) -> AgentRun:
+        if run.idempotency_key and self._has_idempotency_key(run.session_id, run.idempotency_key):
+            raise DuplicateIdempotencyKey("run already exists for this idempotency key")
         self.db.add(AgentRunModel(run_id=run.run_id, session_id=run.session_id, trace_id=run.trace_id, state=run.state.value, termination_reason=run.termination_reason.value if run.termination_reason else None, idempotency_key=run.idempotency_key, payload=run.model_dump(mode="json"), created_at=run.started_at))
-        self.db.flush()
+        try:
+            self.db.flush()
+        except IntegrityError as exc:
+            raise DuplicateIdempotencyKey("run already exists for this idempotency key") from exc
         return run
 
     def get(self, run_id: str) -> Optional[AgentRun]:
@@ -313,6 +423,10 @@ class _SqlRuns:
         self.db.add(ToolCallModel(call_id=record.tool_call.id, run_id=record.run_id, name=record.tool_call.name, arguments=record.tool_call.arguments, result=record.result.model_dump(mode="json") if record.result else None, idempotency_key=record.idempotency_key, created_at=record.created_at))
         self.db.flush()
         return record
+
+    def _has_idempotency_key(self, session_id: str, idempotency_key: str) -> bool:
+        row = self.db.scalar(select(AgentRunModel.run_id).where(AgentRunModel.session_id == session_id, AgentRunModel.idempotency_key == idempotency_key))
+        return row is not None
 
 
 class _SqlWorlds:
@@ -363,7 +477,7 @@ class _SqlConfirmations:
         if row is None:
             raise ValueError("confirmation not found")
         if row.status != "pending" or row.acted_at is not None:
-            raise ValueError("confirmation can only be acted once")
+            raise ConfirmationAlreadyActed("confirmation can only be acted once")
         row.status = status
         row.proposal = {**row.proposal, "status": status}
         row.acted_at = acted_at
