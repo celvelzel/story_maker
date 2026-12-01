@@ -17,6 +17,9 @@ venv/
 ENV/
 env/
 
+# Isolated git worktrees used for staged refactors
+.worktrees/
+
 # IDE
 .vscode/
 .idea/
