@@ -21,7 +21,7 @@ def test_world_gateway_batch_write_is_transactional_and_versioned():
     kg = KnowledgeGraph()
     gateway = WorldStateGateway(kg)
     gateway.apply_operations([{"operation": "upsert_entity", "name": "Ada", "entity_type": "person"}], expected_version=0)
-    before = gateway.kg.to_dict()
+    before = gateway.snapshot()
     try:
         gateway.apply_operations([
             {"operation": "upsert_entity", "name": "Castle", "entity_type": "location"},
@@ -30,7 +30,7 @@ def test_world_gateway_batch_write_is_transactional_and_versioned():
     except ValueError:
         pass
     assert gateway.version == 1
-    assert gateway.kg.to_dict() == before
+    assert gateway.snapshot() == before
 
 
 def test_update_tool_only_returns_canonical_proposal():
@@ -43,7 +43,7 @@ def test_update_tool_only_returns_canonical_proposal():
     gateway = WorldStateGateway()
     result = registry.execute(call, ToolContext("s", "r", gateway), PolicyContext())
     assert result.ok and result.data["requires_confirmation"]
-    assert gateway.version == 0 and gateway.kg.num_nodes == 0
+    assert gateway.version == 0 and gateway.entity_count == 0
 
     proposal = ConfirmationProposal.model_validate(result.data["proposal"])
     assert proposal.digest_matches()

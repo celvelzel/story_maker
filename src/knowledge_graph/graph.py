@@ -697,6 +697,23 @@ class KnowledgeGraph:
     def num_edges(self) -> int:
         return self.graph.number_of_edges()
 
+    # ── vocabulary ─────────────────────────────────────────
+    @staticmethod
+    def accepts_entity_type(entity_type: str) -> bool:
+        """Whether the graph can store this entity type as it is.
+
+        ``add_entity`` degrades an unknown type to ``unknown`` instead of
+        failing, so a caller that must not lose the type has to ask first.
+        The vocabulary is the one configured in ``settings``; this is the
+        vocabulary of the world, not the write permission of a tool.
+        """
+        return entity_type == "unknown" or entity_type in settings.KG_ENTITY_TYPES
+
+    @staticmethod
+    def accepts_relation_type(relation: str) -> bool:
+        """Whether the relation type belongs to the vocabulary of the world."""
+        return relation in settings.KG_RELATION_TYPES
+
     # ── persistence ───────────────────────────────────────
     def to_dict(self) -> Dict[str, Any]:
         """Serialize the knowledge graph to a plain dict.

@@ -25,13 +25,33 @@ class WorldStateGateway:
         self._kg = kg or KnowledgeGraph()
         self._version = version
 
+    @classmethod
+    def from_snapshot(cls, snapshot: Dict[str, Any], *, version: int = 0) -> "WorldStateGateway":
+        """Rebuild a world from a persisted snapshot.
+
+        The graph implementation stays behind the gateway, so a caller
+        that stores or restores a world never has to know how the graph
+        is serialized.
+        """
+        return cls(KnowledgeGraph.from_dict(snapshot), version=version)
+
     @property
     def version(self) -> int:
         return self._version
 
     @property
-    def kg(self) -> KnowledgeGraph:
-        return self._kg
+    def entity_count(self) -> int:
+        """The number of entities in the world."""
+        return self._kg.num_nodes
+
+    @property
+    def relation_count(self) -> int:
+        """The number of relations in the world."""
+        return self._kg.num_edges
+
+    def snapshot(self) -> Dict[str, Any]:
+        """Return the serializable state of the world."""
+        return self._kg.to_dict()
 
     def query(self, query: WorldQuery) -> Dict[str, Any]:
         limit = max(1, min(query.limit, 100))
@@ -61,10 +81,10 @@ class WorldStateGateway:
     def check_consistency(self, candidate_story: str) -> Dict[str, Any]:
         if not candidate_story.strip() or len(candidate_story) > 20_000:
             raise ValueError("candidate_story must contain 1-20000 characters")
-        snapshot = self._kg.to_dict()
+        snapshot = self.snapshot()
         conflicts = ConflictDetector(self._kg).check_all(candidate_story)
         # Defensive invariant: a read-only check cannot mutate the graph.
-        if self._kg.to_dict() != snapshot:
+        if self.snapshot() != snapshot:
             raise RuntimeError("consistency check mutated world state")
         return {"world_version": self._version, "conflicts": conflicts, "count": len(conflicts)}
 
@@ -76,12 +96,17 @@ class WorldStateGateway:
             self._apply_operation(candidate, operation)
         self._kg = candidate
         self._version += 1
-        return {"world_version": self._version, "operations_applied": len(operations), "snapshot": self._kg.to_dict()}
+        return {"world_version": self._version, "operations_applied": len(operations), "snapshot": self.snapshot()}
 
     @staticmethod
     def _apply_operation(kg: KnowledgeGraph, operation: Dict[str, Any]) -> None:
         name = operation.get("operation")
         if name == "upsert_entity":
+            # The graph would store an unknown type as "unknown" without a
+            # word, so the write is refused instead of losing the type.
+            entity_type = operation["entity_type"]
+            if not KnowledgeGraph.accepts_entity_type(entity_type):
+                raise ValueError(f"unsupported entity type: {entity_type}")
             kg.add_entity(
                 operation["name"], operation["entity_type"],
                 description=operation.get("description", ""),
@@ -93,6 +118,9 @@ class WorldStateGateway:
                 raise ValueError("entity does not exist")
             return
         if name == "upsert_relation":
+            relation = operation["relation"]
+            if not KnowledgeGraph.accepts_relation_type(relation):
+                raise ValueError(f"unsupported relation type: {relation}")
             kg.add_relation(operation["source"], operation["target"], operation["relation"], context=operation.get("context", ""), confidence=float(operation.get("confidence", 1.0)))
             return
         raise ValueError(f"unsupported world operation: {name}")

@@ -14,7 +14,7 @@ from uuid import uuid4
 
 from src.agent.contracts import utc_now
 from src.agent.runtime import AgentRuntime
-from src.agent.tools.base import ToolContext
+from src.agent.tools.base import LoreSearch, ToolContext
 from src.engine.world_state_service import WorldStateGateway
 from src.persistence.ports import ConfirmationRecord, DuplicateIdempotencyKey, MessageRecord, SessionRecord, UnitOfWork
 
@@ -72,7 +72,7 @@ class SessionService:
         *,
         uow_factory: Callable[[], UnitOfWork],
         runtime_factory: Callable[[], AgentRuntime],
-        retriever: Any | None = None,
+        retriever: LoreSearch | None = None,
     ):
         self.uow_factory = uow_factory
         self.runtime_factory = runtime_factory
@@ -144,7 +144,7 @@ class SessionService:
         result = self.runtime_factory().run(
             session_id=session_id,
             user_input=message,
-            tool_context=ToolContext(session_id, run_id, world, trace_id, self._tool_metadata(session_id)),
+            tool_context=ToolContext(session_id, run_id, world, trace_id, world_id=session_id, retriever=self.retriever),
             recent_messages=[{"role": item.role, "content": item.content} for item in recent],
         )
         snapshot: TurnPayload = {
@@ -226,9 +226,3 @@ class SessionService:
         if events:
             return events
         return [{"event": "run_started", "run_id": run_id, "trace_id": run.trace_id}]
-
-    def _tool_metadata(self, session_id: str) -> Dict[str, Any]:
-        metadata: Dict[str, Any] = {"world_id": session_id}
-        if self.retriever is not None:
-            metadata["retriever"] = self.retriever
-        return metadata

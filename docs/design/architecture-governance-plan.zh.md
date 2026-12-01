@@ -89,8 +89,8 @@ flowchart TD
 | T05 P1 | **已处理** B3 已分离装配与用例：私有 `_MemoryState` 改为公开 `InMemoryState` 与工厂；回合与确认事务迁入 `src/application/`；API 不再访问 `world.kg` | 文档摄取与检索可见性仍留在 API 路由，归 B5 |
 | T06 P0 | **已处理** 结构漂移已修（ORM 单列唯一删除、指纹门禁、收敛修订 0004）；三个后端的行为分歧已修：内存补上撤销日志与幂等唯一，SQLite 改为 `BEGIN IMMEDIATE`，竞争失败者返回 409 | 同键并发的重复模型费用与进行中语义仍待 D05 |
 | T07 P0 | **已处理** B5 已把可见性判据收敛到文档表：摄取改为「写向量 → 短事务发布 → 事务外清理」，读者按已发布版本集合过滤，过滤下推到向量库内部；失败版本可重试（同一版本号复用记录），清理失败只记 warning | 部分 upsert、进程中断、替换失败后的可见性和重试差异已在 `tests/retrieval/test_publication.py` 逐项覆盖；并发发布的胜者规则见 [资料发布与可见性契约](lore-publication-contract.md) |
-| T08 P1 | **已处理（协议部分）** ToolContext 仍以 metadata 字典传检索器，B6 再收紧类型。Qdrant 已实测：point_id 的 64 位 hex 被真实服务以 400 拒绝，`client.search` 在 1.20 客户端已不存在——该路径此前从未工作过，故改为 UUID 点 id 与 `query_points` 无数据迁移成本 | 客户端 1.20.0 对服务端 1.12.5 会打印版本兼容告警，受支持的版本配对与已有集合的 ID 变化转 D06 |
-| T09 P1 | **已见** KG 设置、抽取归一规则、世界工具 allowlist 涉及同一类型词汇；旧图接受的值和可让工具写入的值有不同语义 | B6 固定默认词汇与授权边界，记录可配置 KG 类型对写工具权限的影响应为零 |
+| T08 P1 | **已处理** ToolContext 已改为具名字段（`world_id`、`retriever`），检索能力用 agent 侧声明的 `LoreSearch` 协议约束。Qdrant 已实测：point_id 的 64 位 hex 被真实服务以 400 拒绝，`client.search` 在 1.20 客户端已不存在——该路径此前从未工作过，故改为 UUID 点 id 与 `query_points` 无数据迁移成本 | 客户端 1.20.0 对服务端 1.12.5 会打印版本兼容告警，受支持的版本配对与已有集合的 ID 变化转 D06 |
+| T09 P1 | **已处理** 三套词汇已分别显式表达：世界的词汇（`settings`，可配置）、抽取器的别名、Agent 的写权限（工具策略，固定字面量）。新增可识别实体不再自动扩大写权限；写入一个图存不下的类型会被拒绝，不再静默降级成 `unknown` | [世界契约与工具依赖边界 ADR](world-contract-and-tool-boundaries.md)；`tests/agent/test_world_write_policy.py` 6 例固定 |
 | T10 P1 | **已见** 引擎和侧栏读取 `kg.graph`、生成 HTML；引擎同时管理回合、存档和 NLU 生命周期。load_game 创建 resolver 与恢复策略有先后顺序依赖 | B7 在行为样本上对比恢复后首回合、摘要和图谱；从重复的读操作开始收口 |
 | T11 P1 | **已见** `Settings` 读取 .env，API 工厂读 os.getenv；两入口模型默认值不同。`get_client_for_task` 有路由逻辑，故事生成、选项和关系抽取却有直接调用单例的实际路径 | B8 先列真实路由矩阵，保留可观察的默认值。切换本地/云、费用或质量进待确认 |
 | T12 P1 | **已见** 传统模型客户端输出消息预览、JSON 修复失败时记录原文；平台定义安全错误及 trace；摄取失败把截短的异常写入文档 record 并经 API 返回 | B8 建错误分类与可见字段清单，分别约束 HTTP、SSE、日志及持久记录。保留诊断定位能力 |
@@ -234,7 +234,8 @@ python -m pytest tests/retrieval/test_ingestion.py tests/persistence/test_reposi
 | B3 API 用例 | 已完成：装配与用例分离。`src/application/` 拥有会话、回合与确认用例及其事务边界，API 只做请求解析与错误映射 | 用例测试 16 例（`tests/application/`）、API 回归 12 例；平台门禁 59 passed，全量离线 362 passed；[用例层 ADR](application-use-cases.md) |
 | B4 跨后端契约 | 已完成：结构漂移与行为契约都收敛。幂等键按会话唯一，ORM 与修订一致；三个后端对同一组场景给出相同结果 | 9 场景 × 3 后端 = 27 例通过；真实 PostgreSQL 16 容器验证；并发用例连续 8 轮稳定；[持久化结构契约 ADR](persistence-schema-contract.md) |
 | B5 资料可见性 | 已完成：文档表是可见性的唯一权威，摄取按「写向量 → 短事务发布 → 事务外清理」执行；Qdrant 适配器按真实服务契约修复（UUID 点 id、`query_points`、版本过滤） | `tests/retrieval/test_publication.py` 7 例 + API 3 例 + 真实 Qdrant 10 例通过；CI 增加 qdrant 作业；[资料发布与可见性契约 ADR](lore-publication-contract.md) |
-| B6–B9 引擎、配置、工具链 | 待执行 | 行为差异、剩余兼容层的真实消费者、自动门禁 |
+| B6 世界契约与工具依赖 | 已完成：世界的词汇、抽取器别名、Agent 写权限三者分别显式表达；快照读写归网关所有；工具上下文改为具名字段与协议 | `tests/agent/test_world_write_policy.py` 6 例；包级导入图 14 个包 0 环；[世界契约与工具依赖边界 ADR](world-contract-and-tool-boundaries.md) |
+| B7–B9 引擎、配置、工具链 | 待执行 | 行为差异、剩余兼容层的真实消费者、自动门禁 |
 | 预算与停止条件 | 本次预算边界为计划交付；未来实施预算尚未指定 | 每批后记已用时间及环境成本；预算耗尽时标明可恢复的下一步 |
 
 每轮更新本表和任务池。结项需同时满足：高价值条目已有唯一责任人和实现，废弃调用已迁移，兼容入口有消费者证据；全量扫描无新增未批准导入环；关键规则受可运行门禁约束；真实服务、旧数据和用户入口的验收结果可追溯。外部决定或测试环境仍缺时，对应项保留“待确认/未验”，可以结清其他已验证批次。连续复查只剩缺乏真实收益的拆分时，记录停止原因，不为行数指标继续改动。

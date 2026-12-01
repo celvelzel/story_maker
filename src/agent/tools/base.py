@@ -2,12 +2,30 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Callable, Dict, Type
+from typing import Any, Callable, Dict, Optional, Protocol, Type
 
 from pydantic import BaseModel
 
 from ..contracts import ToolResult
 from src.engine.world_state_service import WorldStateGateway
+
+
+class LoreEvidence(Protocol):
+    """The read-only result of a lore search."""
+
+    def model_dump(self, **kwargs: Any) -> Dict[str, Any]:
+        """Return the evidence as a serializable payload."""
+
+
+class LoreSearch(Protocol):
+    """The lore source a tool may query.
+
+    The agent declares the capability it needs instead of importing the
+    retrieval package, so the two packages keep one direction.
+    """
+
+    def search(self, query: str, *, world_id: str, top_k: int = 5) -> LoreEvidence:
+        """Return the evidence of one query inside one world."""
 
 
 @dataclass
@@ -16,11 +34,13 @@ class ToolContext:
     run_id: str
     world: WorldStateGateway
     trace_id: str = ""
-    metadata: Dict[str, Any] | None = None
+    world_id: str = ""
+    retriever: Optional[LoreSearch] = None
 
     @property
-    def retriever(self) -> Any:
-        return (self.metadata or {}).get("retriever")
+    def scope(self) -> str:
+        """The world a read-only tool may see."""
+        return self.world_id or self.session_id
 
 
 @dataclass(frozen=True)
