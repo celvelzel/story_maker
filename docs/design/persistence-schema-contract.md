@@ -35,7 +35,7 @@ IntegrityError: (sqlite3.IntegrityError) UNIQUE constraint failed: agent_runs.id
 ## 修复
 
 - 移除 ORM 的单列唯一声明，复合唯一索引成为唯一的权威约束。
-- 新增修订 `0004_agent_run_idempotency_scope`：如果库里存在那个多余的单列唯一约束就删掉它。PostgreSQL 直接 `DROP CONSTRAINT`；SQLite 无法在不重建表的情况下删除约束，迁移给出警告并保持现状——该约束更严格，只会让第二个会话无法复用同一个键，不影响可用性。SQLite 属于一次性开发库，重建即可。
+- `0004_agent_run_idempotency_scope` 在 PostgreSQL 删除遗留的全局唯一约束。`0006_sqlite_session_keys` 为 SQLite 补齐同一行为，只有检测到旧约束时才复制重建 `agent_runs`，保留记录与会话级索引。回退到 0005 时不重新施加全局约束，因为它会拒绝升级后合法的跨会话同键记录。
 - 历史修订保持可重放，`alembic upgrade head` 仍可从 `0001` 一路升级。
 
 ## 现有数据库的数据影响
@@ -43,12 +43,12 @@ IntegrityError: (sqlite3.IntegrityError) UNIQUE constraint failed: agent_runs.id
 - 受影响的库：由旧 ORM 的 `create_all` 创建、且 `agent_runs` 上存在单列唯一约束的库。
 - 数据层面没有风险：该约束比复合唯一约束更严格，不会产生重复数据，删除它只会放宽限制。已有的行在复合唯一约束下依然合法，不需要清理或重写。
 - 由 `alembic` 正常升级的库没有这个约束，迁移是空操作。
-- 由 `create_all` 创建的库没有 `alembic_version` 记录，执行升级前先 `alembic stamp 0003_document_media_type`，再 `alembic upgrade head`。
+- 由 `create_all` 创建的库没有 `alembic_version` 记录。先备份并在副本核对结构指纹，再按确切的基线修订执行 `alembic stamp` 与 `alembic upgrade head`。例如，确认包含 0003 已有的文档类型列、且仍是 0003 的工具表结构后，才标记 0003。已有 Alembic 记录的库从当前修订升级。
 
 ## 防回归门禁
 
 - `tests/persistence/test_schema_contract.py`：分别用两条路径建库，比较结构指纹（列、索引、唯一约束），并断言幂等键的唯一范围是 `(session_id, idempotency_key)`。把旧的 `unique=True` 写回去，这道门禁会失败。
-- `tests/persistence/test_migration_convergence.py`（需要 `TEST_DATABASE_URL`）：在真实 PostgreSQL 上复现旧结构，验证收敛迁移删掉多余约束、保留已有行，并允许另一个会话复用同一个键。
+- `tests/persistence/test_migration_convergence.py`：在 SQLite 验证有名与无名的旧全局约束，在真实 PostgreSQL 验证旧结构与规范结构（需要 `TEST_DATABASE_URL`）。回归确认旧行保留，跨会话可复用同一个键，同一会话内仍拒绝重复。
 - `src/persistence/schema.py::schema_fingerprint` 是运维比对实库结构时使用的同一套指纹定义。
 
 ## 行为契约：三个后端
