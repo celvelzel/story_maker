@@ -27,7 +27,7 @@ from src.knowledge_graph.graph import KnowledgeGraph
 from src.persistence.db import create_database_engine
 from src.persistence.models import Base
 from src.persistence.ports import ConfirmationRecord, MessageRecord, SessionRecord, WorldStateRecord
-from src.persistence.repositories import InMemoryUnitOfWork, SqlAlchemyUnitOfWork, _MemoryState
+from src.persistence.repositories import SqlAlchemyUnitOfWork, create_in_memory_uow_factory
 from src.retrieval.ingestion import LoreIngestionService
 from src.retrieval.embeddings import HashEmbedding
 from src.retrieval.qdrant_store import QdrantVectorStore
@@ -107,8 +107,7 @@ def create_app(
         app.state.uow_factory = lambda: SqlAlchemyUnitOfWork(engine)
         app.state.storage_backend = "sqlalchemy"
     else:
-        memory_state = _MemoryState()
-        app.state.uow_factory = lambda: InMemoryUnitOfWork(memory_state)
+        app.state.uow_factory = create_in_memory_uow_factory()
         app.state.storage_backend = "in_memory_demo"
 
     def error(code: str, message: str, trace_id: str, status: int = 400, details=None):

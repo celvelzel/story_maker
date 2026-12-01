@@ -9,7 +9,7 @@ from __future__ import annotations
 from copy import deepcopy
 from datetime import datetime
 from threading import RLock
-from typing import Any, Dict, Optional
+from typing import Any, Callable, Dict, Optional
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
@@ -36,7 +36,14 @@ from .ports import (
 )
 
 
-class _MemoryState:
+class InMemoryState:
+    """Shared state behind the in-memory repositories.
+
+    The state is public so that an application entry point can build a
+    factory over one shared set of repositories without reaching into
+    private module internals.
+    """
+
     def __init__(self) -> None:
         self.lock = RLock()
         self.sessions: Dict[str, SessionRecord] = {}
@@ -49,7 +56,7 @@ class _MemoryState:
 
 
 class _MemorySessions:
-    def __init__(self, state: _MemoryState):
+    def __init__(self, state: InMemoryState):
         self.state = state
 
     def create(self, record: SessionRecord) -> SessionRecord:
@@ -73,7 +80,7 @@ class _MemorySessions:
 
 
 class _MemoryMessages:
-    def __init__(self, state: _MemoryState):
+    def __init__(self, state: InMemoryState):
         self.state = state
 
     def append(self, record: MessageRecord) -> MessageRecord:
@@ -88,7 +95,7 @@ class _MemoryMessages:
 
 
 class _MemoryRuns:
-    def __init__(self, state: _MemoryState):
+    def __init__(self, state: InMemoryState):
         self.state = state
 
     def create(self, run: AgentRun) -> AgentRun:
@@ -124,7 +131,7 @@ class _MemoryRuns:
 
 
 class _MemoryWorlds:
-    def __init__(self, state: _MemoryState):
+    def __init__(self, state: InMemoryState):
         self.state = state
 
     def get(self, session_id: str) -> Optional[WorldStateRecord]:
@@ -143,7 +150,7 @@ class _MemoryWorlds:
 
 
 class _MemoryConfirmations:
-    def __init__(self, state: _MemoryState):
+    def __init__(self, state: InMemoryState):
         self.state = state
 
     def create(self, record: ConfirmationRecord) -> ConfirmationRecord:
@@ -173,7 +180,7 @@ class _MemoryConfirmations:
 
 
 class _MemoryDocuments:
-    def __init__(self, state: _MemoryState):
+    def __init__(self, state: InMemoryState):
         self.state = state
 
     def create(self, record: DocumentVersionRecord) -> DocumentVersionRecord:
@@ -212,8 +219,8 @@ class _MemoryDocuments:
 class InMemoryUnitOfWork:
     """Shared in-memory repositories with atomic check/update operations."""
 
-    def __init__(self, state: _MemoryState | None = None):
-        state = state or _MemoryState()
+    def __init__(self, state: InMemoryState | None = None):
+        state = state or InMemoryState()
         self.sessions = _MemorySessions(state)
         self.messages = _MemoryMessages(state)
         self.runs = _MemoryRuns(state)
@@ -232,6 +239,17 @@ class InMemoryUnitOfWork:
 
     def rollback(self) -> None:
         return None
+
+
+def create_in_memory_uow_factory() -> Callable[[], InMemoryUnitOfWork]:
+    """Return a factory over one shared in-memory state.
+
+    Every call returns a new unit of work, but all of them read and write
+    the same repositories, which is what the offline demo needs to keep a
+    session alive between requests.
+    """
+    state = InMemoryState()
+    return lambda: InMemoryUnitOfWork(state)
 
 
 def _session_record(row: SessionModel) -> SessionRecord:
