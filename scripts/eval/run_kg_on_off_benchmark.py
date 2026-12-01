@@ -16,7 +16,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import math
 import statistics
 import sys
 import time
@@ -31,31 +30,16 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-
-AUTO_KEYS = [
-    "distinct_1",
-    "distinct_2",
-    "distinct_3",
-    "self_bleu",
-    "entity_coverage",
-    "consistency_rate",
-    "type_token_ratio",
-    "flesch_reading_ease",
-    "lexical_overlap",
-    "graph_density_average",
-    "graph_density_delta",
-]
-
-DIMENSIONS = [
-    "narrative_quality",
-    "consistency",
-    "player_agency",
-    "creativity",
-    "pacing",
-    "option_relevance",
-    "causal_link",
-    "local_coherence",
-]
+from src.evaluation.benchmark import (
+    AUTO_KEYS,
+    DIMENSIONS,
+    default_auto_metrics,
+    default_llm_scores,
+    format_metric,
+    format_score,
+    latency_stats,
+    percentile,
+)
 
 
 @dataclass
@@ -74,54 +58,6 @@ class SessionResult:
     auto_metrics: dict[str, float]
     llm_judge: dict[str, int | float]
     error: str = ""
-
-
-def _percentile(values: list[float], p: float) -> float:
-    if not values:
-        return 0.0
-    if len(values) == 1:
-        return values[0]
-    sorted_vals = sorted(values)
-    pos = (len(sorted_vals) - 1) * p
-    low = math.floor(pos)
-    high = math.ceil(pos)
-    if low == high:
-        return sorted_vals[low]
-    frac = pos - low
-    return sorted_vals[low] + (sorted_vals[high] - sorted_vals[low]) * frac
-
-
-def _latency_stats(latencies: list[float]) -> dict[str, float]:
-    if not latencies:
-        return {
-            "mean": 0.0,
-            "p50": 0.0,
-            "p90": 0.0,
-            "p95": 0.0,
-            "std": 0.0,
-            "min": 0.0,
-            "max": 0.0,
-        }
-
-    return {
-        "mean": statistics.fmean(latencies),
-        "p50": _percentile(latencies, 0.50),
-        "p90": _percentile(latencies, 0.90),
-        "p95": _percentile(latencies, 0.95),
-        "std": statistics.stdev(latencies) if len(latencies) > 1 else 0.0,
-        "min": min(latencies),
-        "max": max(latencies),
-    }
-
-
-def _default_auto_metrics() -> dict[str, float]:
-    return {k: 0.0 for k in AUTO_KEYS}
-
-
-def _default_llm_scores() -> dict[str, int | float]:
-    data: dict[str, int | float] = {d: 0 for d in DIMENSIONS}
-    data["average"] = 0.0
-    return data
 
 
 def _disable_kg_runtime(engine: Any) -> None:
@@ -178,7 +114,7 @@ def run_one_session(session_id: int, condition: str, genre: str, max_turns: int)
             kg_turn_stats=engine.kg_density_inputs,
         )
         llm_scores = judge("\n".join(engine.all_story_texts))
-        stats = _latency_stats(latencies)
+        stats = latency_stats(latencies)
 
         return SessionResult(
             session_id=session_id,
@@ -199,7 +135,7 @@ def run_one_session(session_id: int, condition: str, genre: str, max_turns: int)
             },
         )
     except Exception as exc:
-        stats = _latency_stats(latencies)
+        stats = latency_stats(latencies)
         return SessionResult(
             session_id=session_id,
             condition=condition,
@@ -212,8 +148,8 @@ def run_one_session(session_id: int, condition: str, genre: str, max_turns: int)
             response_std_s=stats["std"],
             response_min_s=stats["min"],
             response_max_s=stats["max"],
-            auto_metrics=_default_auto_metrics(),
-            llm_judge=_default_llm_scores(),
+            auto_metrics=default_auto_metrics(),
+            llm_judge=default_llm_scores(),
             error=str(exc),
         )
 
@@ -229,9 +165,9 @@ def _aggregate_condition(results: list[SessionResult], condition: str) -> dict[s
         "sessions": len(rows),
         "turns_total": sum(r.turns_executed for r in rows),
         "response_mean_s": statistics.fmean(means),
-        "response_p50_s": _percentile(means, 0.50),
-        "response_p90_s": _percentile(means, 0.90),
-        "response_p95_s": _percentile(means, 0.95),
+        "response_p50_s": percentile(means, 0.50),
+        "response_p90_s": percentile(means, 0.90),
+        "response_p95_s": percentile(means, 0.95),
         "response_std_s": statistics.stdev(means) if len(means) > 1 else 0.0,
         "response_min_s": min(means),
         "response_max_s": max(means),
@@ -254,14 +190,6 @@ def _aggregate_condition(results: list[SessionResult], condition: str) -> dict[s
 def _delta_map(on_data: dict[str, float], off_data: dict[str, float]) -> dict[str, float]:
     keys = set(on_data.keys()) | set(off_data.keys())
     return {k: float(on_data.get(k, 0.0)) - float(off_data.get(k, 0.0)) for k in sorted(keys)}
-
-
-def _fmt4(value: float) -> str:
-    return f"{value:.4f}"
-
-
-def _fmt2(value: float) -> str:
-    return f"{value:.2f}"
 
 
 def _render_report(
@@ -304,7 +232,7 @@ def _render_report(
     on_auto = kg_on.get("auto_metrics", {})
     off_auto = kg_off.get("auto_metrics", {})
     for key in AUTO_KEYS:
-        lines.append(f"| {key} | {_fmt4(float(off_auto.get(key, 0.0)))} | {_fmt4(float(on_auto.get(key, 0.0)))} |")
+        lines.append(f"| {key} | {format_metric(float(off_auto.get(key, 0.0)))} | {format_metric(float(on_auto.get(key, 0.0)))} |")
     lines.append("")
 
     lines.append("## 3. LLM Judge 对比（llm_judge.py）")
@@ -314,7 +242,7 @@ def _render_report(
     on_llm = kg_on.get("llm_judge", {})
     off_llm = kg_off.get("llm_judge", {})
     for key in [*DIMENSIONS, "average"]:
-        lines.append(f"| {key} | {_fmt2(float(off_llm.get(key, 0.0)))} | {_fmt2(float(on_llm.get(key, 0.0)))} |")
+        lines.append(f"| {key} | {format_score(float(off_llm.get(key, 0.0)))} | {format_score(float(on_llm.get(key, 0.0)))} |")
     lines.append("")
 
     lines.append("## 4. 结论分析")
@@ -358,7 +286,7 @@ def _render_report(
 
     lines.append(
         f"- LLM Judge（average，越高越好）：{llm_winner} 更优 "
-        f"(kg_on={_fmt2(on_llm_avg)}, kg_off={_fmt2(off_llm_avg)})。"
+        f"(kg_on={format_score(on_llm_avg)}, kg_off={format_score(off_llm_avg)})。"
     )
     lines.append(
         f"- 自动指标投票（distinct_1/2/3, consistency_rate, type_token_ratio, self_bleu）："

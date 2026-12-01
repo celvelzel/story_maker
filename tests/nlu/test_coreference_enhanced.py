@@ -193,10 +193,6 @@ class TestPublicAPI:
     def resolver(self):
         return CoreferenceResolver()
 
-    def test_resolve_returns_string(self, resolver):
-        out = resolver.resolve("He went there.", ["The knight saw a cave."])
-        assert isinstance(out, str)
-
     def test_resolve_with_known_entities(self, resolver):
         out = resolver.resolve(
             "She waved.",
@@ -205,11 +201,6 @@ class TestPublicAPI:
         )
         assert isinstance(out, str)
         assert "Elizabeth" in out
-
-    def test_no_context_passthrough(self, resolver):
-        text = "Open the door."
-        assert resolver.resolve(text, []) == text
-
 
 class TestExtractOriginalPortion:
     """Test the neural mode tail extraction helper."""

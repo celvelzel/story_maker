@@ -14,11 +14,13 @@ import pytest
 from .architecture_contract import (
     ALLOWED_PACKAGE_IMPORTS,
     ARCHITECTURE_PACKAGES,
+    DUPLICATE_IMPLEMENTATION_MIN_STATEMENTS,
     FORBIDDEN_INSIDE_ARCHITECTURE,
     FORBIDDEN_DEPENDENCIES,
     FRAMEWORK_OWNERS,
     REPOSITORY_ROOT,
     SourceFile,
+    duplicate_implementation_groups,
     find_cycles,
     imported_modules,
     imported_names_by_module,
@@ -176,4 +178,21 @@ def test_the_architecture_does_not_grow_a_hidden_corner(sources: List[SourceFile
         if source.package.startswith(("src.", "apps.")) and source.package not in ARCHITECTURE_PACKAGES:
             offences.append(f"{source.module} belongs to {source.package}")
     assert not offences, "modules outside the architecture: " + ", ".join(offences)
+
+
+def test_no_semantics_is_implemented_twice(sources: List[SourceFile]) -> None:
+    """Two modules do not hold the same implementation of the same thing.
+
+    A function whose body is written out a second time is a second
+    implementation: a fix to one of them leaves the other behind, and
+    which of the two a caller reaches is decided by an import statement
+    rather than by a decision.  The protocol stubs, the dunder methods
+    and the test fixtures repeat by design and are left out.
+    """
+    groups = duplicate_implementation_groups(sources)
+    assert not groups, (
+        "the same implementation exists in several modules: "
+        + "; ".join(" == ".join(group) for group in groups)
+        + ".  Keep one implementation and let the others call it."
+    )
 

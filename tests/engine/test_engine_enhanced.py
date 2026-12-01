@@ -318,19 +318,5 @@ class TestTemporalTracking:
 
 # ── NLU lifecycle tests (backward compatible) ─────────────
 
-class TestNLULifecycle:
-    @patch("src.utils.api_client.llm_client")
-    def test_engine_can_disable_nlu_autoload(self, mock_llm):
-        mock_llm.chat.return_value = "Story text."
-        mock_llm.chat_json.side_effect = _chat_json_router
-
-        engine = GameEngine(auto_load_nlu=False)
-        assert engine.nlu_status["intent_model_loaded"] is False
-
-        engine.state.add_narration("Opening.")
-        result = engine.process_turn("look around")
-        assert result.nlu_debug["intent_model_loaded"] is False
-
-
 if __name__ == "__main__":
     pytest.main([__file__, "-v"])

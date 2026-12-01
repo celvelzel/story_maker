@@ -379,54 +379,5 @@ class TestSetTurn:
         assert kg.get_entity("hero")["created_turn"] == 3
 
 
-class TestBackwardCompatibility:
-    """Ensure original test_knowledge_graph.py tests still pass."""
-
-    @pytest.fixture
-    def kg(self):
-        return KnowledgeGraph()
-
-    def test_add_entity(self, kg):
-        kg.add_entity("Hero", "person")
-        assert "hero" in kg.graph.nodes
-        assert kg.graph.nodes["hero"]["entity_type"] == "person"
-
-    def test_add_entity_case_insensitive(self, kg):
-        kg.add_entity("HERO", "person")
-        kg.add_entity("hero", "person")
-        assert kg.graph.number_of_nodes() == 1
-
-    def test_add_relation(self, kg):
-        kg.add_entity("Hero", "person")
-        kg.add_entity("Forest", "location")
-        kg.add_relation("Hero", "Forest", "located_in")
-        assert kg.graph.number_of_edges() == 1
-
-    def test_skip_duplicate_relation(self, kg):
-        kg.add_entity("Hero", "person")
-        kg.add_entity("Forest", "location")
-        kg.add_relation("Hero", "Forest", "located_in")
-        kg.add_relation("Hero", "Forest", "located_in")
-        assert kg.graph.number_of_edges() == 1
-
-    def test_auto_create_nodes_for_relation(self, kg):
-        kg.add_relation("A", "B", "knows")
-        assert "a" in kg.graph.nodes
-        assert "b" in kg.graph.nodes
-
-    def test_to_summary(self, kg):
-        kg.add_entity("Hero", "person")
-        kg.add_entity("Sword", "item")
-        kg.add_relation("Hero", "Sword", "possesses")
-        summary = kg.to_summary()
-        assert "hero" in summary.lower()
-
-    def test_enforce_limit(self, kg):
-        for i in range(210):
-            kg.add_entity(f"node{i}", "thing")
-        kg._enforce_limit()
-        assert kg.graph.number_of_nodes() <= 200
-
-
 if __name__ == "__main__":
     pytest.main([__file__, "-v"])

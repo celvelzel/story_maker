@@ -10,9 +10,10 @@
 from __future__ import annotations
 
 import logging
-import inspect
 import time
 from typing import Dict, List, Optional
+
+from .model_runtime import TransformerModelMixin
 
 logger = logging.getLogger(__name__)
 
@@ -54,7 +55,7 @@ _EMOTION_KEYWORDS: Dict[str, List[str]] = {
 }
 
 
-class SentimentAnalyzer:
+class SentimentAnalyzer(TransformerModelMixin):
     """Analyze emotion in player input text.
     
     情感分析器：分析玩家输入文本中的情绪。
@@ -110,28 +111,6 @@ class SentimentAnalyzer:
         )
         self._reset_model_state()
         self.backend = "rule_fallback"
-
-    def _check_transformers_version(self) -> None:
-        """Warn if transformers version is outside tested range."""
-        try:
-            import transformers
-            v = getattr(transformers, "__version__", "unknown")
-            major = int(v.split(".")[0])
-            minor = int(v.split(".")[1])
-            if major > 4 or (major == 4 and minor >= 50):
-                logger.warning(
-                    "transformers %s detected – version >= 4.50 may have breaking changes "
-                    "in model/tokenizer compatibility. Tested range: 4.40–4.49.",
-                    v,
-                )
-        except Exception:
-            pass
-
-    def _reset_model_state(self) -> None:
-        """Reset model, tokenizer, and device to clean state."""
-        self.model = None
-        self.tokenizer = None
-        self.device = None
 
     def analyze(self, text: str) -> Dict[str, object]:
         """Analyze the emotion in text.
@@ -214,16 +193,3 @@ class SentimentAnalyzer:
             "scores": scores,
         }
 
-    def _filter_model_inputs(self, inputs):
-        """Filter tokenizer outputs to parameters accepted by model.forward."""
-        signature = inspect.signature(self.model.forward)
-        parameters = signature.parameters
-        accepts_kwargs = any(
-            parameter.kind == inspect.Parameter.VAR_KEYWORD
-            for parameter in parameters.values()
-        )
-        if accepts_kwargs:
-            return inputs
-
-        allowed_keys = set(parameters.keys())
-        return {key: value for key, value in inputs.items() if key in allowed_keys}

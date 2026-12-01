@@ -150,6 +150,11 @@ FORBIDDEN_DEPENDENCIES: Tuple[Tuple[str, str], ...] = (
     ("src.utils", "src.retrieval"),
 )
 
+#: A function whose body is shorter than this is too small to be a second
+#: implementation of anything: two lines that assign an attribute are not
+#: a parallel implementation.
+DUPLICATE_IMPLEMENTATION_MIN_STATEMENTS = 3
+
 
 @dataclass(frozen=True)
 class SourceFile:
@@ -290,4 +295,59 @@ def find_cycles(edges: Dict[str, Set[str]]) -> List[List[str]]:
         if state.get(package, 0) == 0:
             visit(package, [package])
     return cycles
+
+
+def _is_protocol_stub(body: Sequence[ast.stmt]) -> bool:
+    """Return whether a body only says that a method is not implemented."""
+    if len(body) != 1:
+        return False
+    node = body[0]
+    if isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant) and node.value.value is Ellipsis:
+        return True
+    return isinstance(node, ast.Raise)
+
+
+def _is_test_fixture(node: ast.FunctionDef) -> bool:
+    """Return whether a function is set up for a test rather than used."""
+    for decorator in node.decorator_list:
+        target = decorator.func if isinstance(decorator, ast.Call) else decorator
+        parts: List[str] = []
+        while isinstance(target, ast.Attribute):
+            parts.append(target.attr)
+            target = target.value
+        if isinstance(target, ast.Name):
+            parts.append(target.id)
+        if parts and parts[-1] in {"fixture", "fixture_with_stub", "patch"}:
+            return True
+    return False
+
+
+def duplicate_implementation_groups(sources: Sequence[SourceFile]) -> List[List[str]]:
+    """Return the groups of functions that have the same body.
+
+    Two functions with the same body in two different modules are two
+    implementations of the same thing.  The protocol stubs, the dunder
+    methods and the test fixtures are left out: they repeat by design.
+    """
+    buckets: Dict[str, List[str]] = {}
+    for source in sources:
+        if source.package.startswith("tests"):
+            continue
+        for node in ast.walk(source.tree):
+            if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                continue
+            if node.name.startswith("__"):
+                continue
+            if _is_test_fixture(node):
+                continue
+            body = node.body
+            if body and isinstance(body[0], ast.Expr) and isinstance(body[0].value, ast.Constant) and isinstance(body[0].value.value, str):
+                body = body[1:]
+            if not body or _is_protocol_stub(body):
+                continue
+            if len(body) < DUPLICATE_IMPLEMENTATION_MIN_STATEMENTS:
+                continue
+            key = ast.dump(ast.Module(body=list(body), type_ignores=[]))
+            buckets.setdefault(key, []).append(f"{source.module}:{node.name}")
+    return [sorted(entries) for entries in buckets.values() if len({entry.split(":")[0] for entry in entries}) > 1]
 

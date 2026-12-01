@@ -26,25 +26,12 @@ class TestExpandedWordLists:
         assert typed_word("teleport") == "item"
 
 
-class TestEntityExtractorBasic:
+class TestExpandedDetection:
     """Test basic extraction still works."""
 
     @pytest.fixture
     def ext(self):
         return EntityExtractor()
-
-    def test_extract_returns_list(self, ext):
-        entities = ext.extract("A knight walked into the cave.")
-        assert isinstance(entities, list)
-
-    def test_entity_dict_keys(self, ext):
-        entities = ext.extract("Gandalf visited the Shire.")
-        for e in entities:
-            assert "text" in e
-            assert "type" in e
-
-    def test_empty_input(self, ext):
-        assert ext.extract("") == []
 
     def test_expanded_creature_detection(self, ext):
         entities = ext.extract("A zombie appeared from the darkness.")
