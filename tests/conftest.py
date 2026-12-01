@@ -8,6 +8,14 @@ whole collection.
 import pytest
 
 
+@pytest.fixture(autouse=True)
+def isolated_game_saves(monkeypatch, tmp_path):
+    """Run automatic saves without touching a developer's playthroughs."""
+    from config import settings
+
+    monkeypatch.setattr(settings, "KG_SAVE_DIR", tmp_path / "saves")
+
+
 @pytest.fixture
 def postgres_url() -> str:
     """The URL of a disposable PostgreSQL database for cross-backend tests."""
