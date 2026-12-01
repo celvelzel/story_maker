@@ -125,16 +125,24 @@ class TestKGIntegration:
 
 class TestNLULifecycle:
     @patch("src.utils.api_client.llm_client")
-    def test_engine_can_disable_nlu_autoload(self, mock_llm):
+    def test_engine_can_disable_nlu_autoload(self, mock_llm, tmp_path):
         mock_llm.chat.return_value = "Story text."
         mock_llm.chat_json.side_effect = _chat_json_router
 
-        engine = GameEngine(auto_load_nlu=False)
+        # Point at a checkpoint that is not there.  The engine loads the
+        # intent classifier on the first turn when the auto-load is off, so
+        # the outcome of this test must not depend on whether a trained
+        # model happens to sit on the machine that runs it.
+        engine = GameEngine(
+            auto_load_nlu=False,
+            intent_model_path=str(tmp_path / "no-trained-model"),
+        )
         assert engine.nlu_status["intent_model_loaded"] is False
 
         engine.state.add_narration("Opening.")
         result = engine.process_turn("look around")
         assert result.nlu_debug["intent_model_loaded"] is False
+        assert result.nlu_debug["intent_backend"] == "rule_fallback"
 
     @patch("src.utils.api_client.llm_client")
     def test_engine_records_loaded_intent_model_status(self, mock_llm, monkeypatch):
