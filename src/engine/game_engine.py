@@ -33,7 +33,6 @@ from src.knowledge_graph.relation_extractor import (
     extract_dual as kg_extract_dual,
 )
 from src.knowledge_graph.conflict_detector import ConflictDetector, get_resolver
-from src.knowledge_graph.visualizer import render_kg_html
 from src.utils.api_client import llm_client
 
 from src.engine.naming import generate_archive_name  # type: ignore[reportMissingImports]
@@ -187,7 +186,7 @@ class GameEngine:
 
         kg_summary = self.kg.to_summary()
         options = self.option_gen.generate(story_text, kg_summary)
-        kg_html = render_kg_html(self.kg.graph)
+        kg_html = self.kg.render_html()
 
         logger.info("[Engine][start_game] Opening generated | KG: %d nodes, %d edges", self.kg.num_nodes, self.kg.num_edges)
 
@@ -250,10 +249,7 @@ class GameEngine:
         recent_entries = self.state.story_history[-4:]
         recent_texts = [t["text"] for t in recent_entries]
         # 从知识图谱构建已知实体列表（用于实体类型感知的消解）
-        known_entities = [
-            {"text": data.get("name", key), "type": data.get("entity_type", "unknown")}
-            for key, data in self.kg.graph.nodes(data=True)
-        ]
+        known_entities = self.kg.entity_records()
         # 解析玩家输入中的代词（如 "it" → "dragon"）
         resolved = self.coref.resolve(player_input, recent_texts, known_entities=known_entities)
         logger.debug("[Engine][coref] 消解: '%s' → '%s'", player_input[:40], resolved[:40])
@@ -279,7 +275,7 @@ class GameEngine:
         # ========== 3. 实体提取 (NLU 层) ==========
         # 从解析后的文本中提取实体（使用知识图谱上下文辅助）
         t0, u0 = _stage_begin()
-        kg_entity_names = list(self.kg.graph.nodes())
+        kg_entity_names = self.kg.entity_keys()
         entities = self.entity_ext.extract(resolved, known_entities=kg_entity_names)
         entity_names = [e["text"] for e in entities]
         logger.debug("[Engine][nlu_entities] 提取了 %d 个实体: %s", len(entities), entity_names)
@@ -352,7 +348,7 @@ class GameEngine:
         # 为玩家生成下一步可选的行动选项
         options = self.option_gen.generate(story_text, kg_summary)
         # 渲染知识图谱可视化
-        kg_html = render_kg_html(self.kg.graph)
+        kg_html = self.kg.render_html()
         _stage_end("options_and_render", t0, u0)
 
         nlu_debug = {
@@ -404,10 +400,25 @@ class GameEngine:
     @property
     def kg_entity_names(self) -> List[str]:
         """Return the display names of all KG entities."""
-        return [
-            data.get("name", key)
-            for key, data in self.kg.graph.nodes(data=True)
-        ]
+        return self.kg.entity_names()
+
+    def kg_summary(self) -> str:
+        """Return the current world summary."""
+        return self.kg.to_summary()
+
+    def render_graph_html(self) -> str:
+        """Return the world graph as a self contained HTML page."""
+        return self.kg.render_html()
+
+    def regenerate_options(self, story_text: str) -> List[StoryOption]:
+        """Return the options that follow a story, using the current world.
+
+        A restored save rebuilds its options from the last story and the
+        world that was saved with it.
+        """
+        if not story_text:
+            return []
+        return self.option_gen.generate(story_text, self.kg_summary())
 
     @property
     def kg_density_inputs(self) -> List[Dict[str, int]]:
@@ -506,7 +517,7 @@ class GameEngine:
         try:
             if self.extraction_mode == "dual_extract" and player_input:
                 # 双重提取模式：从玩家输入和故事文本同时提取
-                existing_names = list(self.kg.graph.nodes())
+                existing_names = self.kg.entity_keys()
                 data = kg_extract_dual(player_input, story_text, existing_names)
                 logger.debug(
                     "[Engine][kg_update] 双重提取: %d 个实体, %d 条关系",
@@ -685,15 +696,19 @@ class GameEngine:
         self.state.story_history = state_data.get("story_history", [])
         self.state.kg_turn_stats = state_data.get("kg_turn_stats", [])
 
+        # Restore the strategies first. The conflict resolver is built from
+        # the restored strategy, so restoring it afterwards left the saved
+        # strategy recorded but never applied.
+        self.conflict_resolution = game_data.get("conflict_resolution", self.conflict_resolution)
+        self.extraction_mode = game_data.get("extraction_mode", self.extraction_mode)
+        self.importance_mode = game_data.get("importance_mode", self.importance_mode)
+        self.summary_mode = game_data.get("summary_mode", self.summary_mode)
+
         # Restore KG
         kg_data = game_data.get("kg", {})
         self.kg = KnowledgeGraph.from_dict(kg_data)
         self.conflict_det = ConflictDetector(self.kg)
         self.conflict_resolver = get_resolver(self.conflict_resolution)
-
-        # Restore strategies
-        self.conflict_resolution = game_data.get("conflict_resolution", self.conflict_resolution)
-        self.extraction_mode = game_data.get("extraction_mode", self.extraction_mode)
 
         logger.info(
             "[Engine][load_game] Loaded from %s | turn=%d | KG: %d nodes, %d edges",

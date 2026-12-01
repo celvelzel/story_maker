@@ -12,7 +12,6 @@ import streamlit.components.v1 as components
 from config import settings
 from src.engine.game_engine import GameEngine
 from src.engine.runtime_session import RUNTIME_METADATA_FILENAMES
-from src.knowledge_graph.visualizer import render_kg_html
 from src.ui.state_manager import runtime_save_dir
 
 
@@ -114,8 +113,8 @@ def _restore_from_save_file(filepath: str) -> tuple[bool, str]:
                 if last_story:
                     break
 
-        options = engine.option_gen.generate(last_story, engine.kg.to_summary()) if last_story else []
-        kg_html = render_kg_html(engine.kg.graph)
+        options = engine.regenerate_options(last_story)
+        kg_html = engine.render_graph_html()
 
         st.session_state.engine = engine
         st.session_state.genre_input = saved_genre
@@ -190,7 +189,7 @@ def render_sidebar() -> None:
         elif engine:
             # Engine exists but kg_html not yet cached - render immediately
             with st.spinner("Generating knowledge graph..."):
-                kg_html = render_kg_html(engine.kg.graph)
+                kg_html = engine.render_graph_html()
                 st.session_state.kg_html = kg_html  # Cache for next re-run
                 st.markdown("<div class='kg-frame'>", unsafe_allow_html=True)
                 components.html(kg_html, height=480, scrolling=True)
