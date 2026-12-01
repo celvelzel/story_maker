@@ -29,10 +29,9 @@ from src.application import ApplicationError, ConfirmationService, SessionServic
 from src.persistence.db import create_database_engine
 from src.persistence.models import Base
 from src.persistence.repositories import SqlAlchemyUnitOfWork, create_in_memory_uow_factory
-from src.retrieval.embeddings import HashEmbedding
+from src.retrieval.bootstrap import build_retriever_from_env
 from src.retrieval.ingestion import LoreIngestionService
 from src.retrieval.publication import LoreSearchService, PublishedVersions
-from src.retrieval.qdrant_store import QdrantVectorStore
 from src.retrieval.retriever import LoreRetriever
 from src.utils.failures import safe_reason
 
@@ -89,23 +88,9 @@ def _build_default_model() -> AgentModel:
 
 
 def _build_default_retriever() -> LoreRetriever | None:
-    qdrant_url = os.getenv("QDRANT_URL", "").strip()
-    if not qdrant_url:
-        return None
-    try:
-        from qdrant_client import QdrantClient
-        from qdrant_client.models import Distance, VectorParams
-
-        dimension = 32
-        collection = os.getenv("QDRANT_COLLECTION", "storyweaver_lore")
-        client = QdrantClient(url=qdrant_url, timeout=5)
-        try:
-            client.get_collection(collection)
-        except Exception:
-            client.create_collection(collection_name=collection, vectors_config=VectorParams(size=dimension, distance=Distance.COSINE))
-        return LoreRetriever(QdrantVectorStore(client, collection), HashEmbedding(dimension))
-    except Exception:
-        return None
+    # The retrieval package owns the vector store and builds it; this
+    # boundary only asks for the one the environment describes.
+    return build_retriever_from_env()
 
 
 def _trace_id(request: Request) -> str:

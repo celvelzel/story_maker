@@ -94,10 +94,11 @@ flowchart TD
 | T10 P1 | **已处理** 图查询与渲染已归图所有（`entity_keys` / `entity_names` / `entity_records` / `render_html`），引擎与侧栏不再访问 `kg.graph`；侧栏只调用 `engine.kg_summary()` / `render_graph_html()` / `regenerate_options()`。`load_game` 原先在恢复策略之前就建好冲突解决器，**存档里的冲突解决策略从未生效**，现已改为先恢复策略再重建解决器，并补回被丢弃的 `importance_mode` / `summary_mode` | [引擎、图谱与界面边界 ADR](engine-graph-ui-boundaries.md)；`tests/engine/test_engine_save_load.py` 5 例 |
 | T11 P1 | **已处理（记录）** 两个入口的配置表已写进 ADR。实测：**运行时没有任何地方调用 `get_client_for_task`**，故事、选项、关系抽取、冲突仲裁和评测全部直接用 `llm_client` 单例（云端），因此 `NLG_MODE` 当前不产生任何效果。接上路由或撤掉承诺都会改变行为，转 D07 | [模型、配置与失败面契约 ADR](model-and-configuration-contract.md)；本地客户端曾把云端模型名发给本地服务，已按客户端类型分开 |
 | T12 P1 | **已处理** 失败报告统一由 `src/utils/failures.py::safe_reason` 实现：日志、HTTP 与记录都只报种类、状态码和大小，不回显提示、上游正文或凭据。上传失败改为固定文案 + `trace_id`（细节留在记录和日志）；检索基础设施故障返回 `503 retrieval_failed`，不再表现为「没有证据」 | `tests/utils/test_failure_reporting.py` 6 例、`tests/api/test_api.py` 2 例、`tests/agent/test_tool_timeout.py` 2 例 |
-| T13 P1 | **已见** 根目录与 `scripts/start/` 各有一对近似生产启动脚本；嵌套脚本从自身目录上移一级，实际落在 scripts 目录，后续按相对路径启动 app。部分评测脚本也自行插入父目录 | B9 核对文档和 OS 调用契约，保留根入口并转发参数、退出码。验证从任意工作目录启动 |
+| T13 P1 | **已处理** 根目录与 `scripts/start/` 各有一对近似生产启动脚本；嵌套脚本从自身目录上移一级，实际落在 scripts 目录，后续按相对路径启动 app。已改为：根目录启动器是唯一主体，`scripts/start/` 下同名文件只转发参数与退出码；`start_streamlit.sh`、`start_inference_server.sh`、`start_llama_server.bat` 的根目录已修正，推理启动器指向真实存在的 `scripts/inference/local_inference_server.py`。8 个评测/数据脚本原先把根目录算成 `scripts/`，每一个都会以 `No module named 'src'` 结束，现改为从文件位置解析 | 文档与 README 引用的路径仍有效（转发器保留入口）。macOS/Linux 上未实机执行过，只验证了路径解析与转发 |
 | T14 P2 | **已见** theme.py 786 行、graph.py 810 行、game_engine.py 725 行；`lib/` 是第三方 JS/CSS，UI 还依赖 Streamlit 选择器。行数不能说明拆分后更易改动 | B7/B9 以具体修改点与兼容视图为触发器。只有反复改动的业务责任或重复视觉规则才提取 |
 | T15 P1 | **已见** `record_tool_call` 有协议与后端实现，未找到平台生产路径调用；架构 ADR 写有 ToolCall 持久化。运行事件、回合快照与审计表语义不完全相同 | B3 标记契约差距，确认审计粒度及可存字段后再接线。不能据“无调用”直接删除 |
-| T16 P2 | **已见** 评测脚本复用 `full_evaluation`，同时编排各自实验；`test_quality_regression.py` 有 expected-as-predicted 算法自检；训练脚本、历史报告有各自输入格式 | B9 用相同 fixture 判断可合并的加载/输出逻辑，记录自检与实际模型证据来源 |
+| T16 P2 | **部分处理** 评测脚本复用 `full_evaluation`，同时编排各自实验；`test_quality_regression.py` 有 expected-as-predicted 算法自检；训练脚本、历史报告有各自输入格式。B9 只修复了它们的可运行性（根目录解析）与 Windows 控制台编码崩溃（`src/utils/console.py::use_safe_console`），未合并各自的实验编排 | 合并需要相同 fixture 与一致的输出 schema，属于会改变评测口径的改动，需要与真实模型证据一起做 |
+| T17 P1 | **已处理** 架构规范此前只存在于文档：`apps/api/main.py` 直接 `from qdrant_client import QdrantClient` 并自建集合（框架渗进边界）、`_ALL_TYPED_WORDS` / `_normalize_type` 等私有名被跨包使用、`src/` 下新开目录不受任何约束 | B9 把规范写成机器可执行的契约：`tests/architecture/architecture_contract.py` 存唯一权威，`tests/architecture/test_architecture_rules.py` 八条门禁逐条检查，CI `unit` 作业每次运行。见 [架构门禁与启动入口 ADR](architecture-gates-and-launcher.md) |
 
 ## 5. 分批实施与验收
 
@@ -179,7 +180,7 @@ flowchart TD
 | 持久化 | 临时 SQLite 和 PostgreSQL 各跑 `python -m alembic upgrade head`；从旧修订带数据升级，与 ORM 创建结果对比。用独立连接同步发起事务 | B4 需 PostgreSQL 的锁和实际约束证据。迁移测试使用专属 DATABASE_URL；回退测试用副本 |
 | 索引 | 假索引故障注入 + 临时真实 Qdrant 集合上的同一组摄取/查询案例 | B5 记录 client/server 版本、请求结果和旧版本可见性。直接返回 fake 结果不能关闭真实服务验收 |
 | UI/启动 | 页面按开局→行动→选项→评测→刷新→手动载入走一遍；脚本从仓库外目录调用，依赖假进程或测试端口 | 对比控件键、状态投影、渲染与旧 JSON；每种 OS 独立记录实际覆盖情况 |
-| 结构 | 优先使用标准库 AST 的定向检查，覆盖不同导入写法，测试其能捕获故意加入的违规边；必要时引入定向类型检查 | 先禁止新环和基础域直接导入 FastAPI、Streamlit、SQLAlchemy 或 Qdrant 的不合理边。组合入口、ORM、具体适配器按职责豁免。按当前边的精确文件/方向登记例外与删除批次 |
+| 结构 | **已实施**：标准库 AST 的定向检查，覆盖不同导入写法，测试其能捕获故意加入的违规边；必要时引入定向类型检查 | 契约在 `tests/architecture/architecture_contract.py`，门禁在 `tests/architecture/test_architecture_rules.py`，CI `unit` 作业每次运行。已禁止新环、基础域直接导入 FastAPI/Streamlit/SQLAlchemy/Qdrant、核心依赖适配器、跨包使用私有名、以及契约外的游离模块。组合入口、ORM、具体适配器按职责豁免 |
 | 日志与兼容性 | 规范化 HTTP/OpenAPI 和工具 schema 差异、固定摘要、v1 存档/Pydantic 数据往返、带合成标记的日志捕获 | 过滤动态时间和 UUID 时另测它们的格式与跨记录关联。不得通过更新快照悄悄接受字段删除、权限扩大或存档变化 |
 
 **分层执行。** 每次提交先跑本批夹具和最近消费者，合并前跑所有受影响路径；改变持久事务或向量适配器的批次必须通过相应真实后端。类型/lint 先覆盖改动模块及稳定边界；建立已知例外清单并限制新增。比起固定文件行数，更应观察某项业务变更需要修改几处规则、几个无关调用方和多少历史样本。
@@ -222,6 +223,7 @@ python -m pytest tests/retrieval/test_ingestion.py tests/persistence/test_reposi
 | D06 部署及迁移 | 待运维确认 | 活跃数据库由 Alembic 还是 create_all 创建；现存全局唯一约束、历史 Qdrant ID 及可接受的重建窗口。先用副本和临时集合验证。B5 已证明旧 point_id 在真实服务上无法写入（无历史数据），因此 ID 变更无迁移成本；仍待确认的是 qdrant 客户端 1.20 与服务端 1.12.5 的版本配对，以及服务端是否升级 |
 | D07 模型路由与就绪状态 | 待产品确认 | 文档中的 hybrid 路由、当前单例实际调用、配置错误时降级和 readiness 对外语义可能不一致。切换提供方、花费或改变状态码前先确认 |
 | D08 会话与文档发布范围 | 待产品确认 | 本机恢复文件是固定文件名，多用户文件隔离及新存档协议需要数据迁移决策。并发上传不同版本时按开始、提交或显式版本排序也需确定。其他独立批次继续 |
+| D09 根目录 `config.py` 的归属 | 待产品确认 | 它被 7 个 `src` 包直接依赖，是传统入口的配置权威；API 入口按 D01 既有决策另有一套装配契约。移入 `src/` 会改变全项目导入路径，属于兼容评审范畴，本批未做。契约已把它登记为架构的一部分并限制其依赖方向 |
 
 ## 9. 进度与收敛条件
 
@@ -237,7 +239,7 @@ python -m pytest tests/retrieval/test_ingestion.py tests/persistence/test_reposi
 | B6 世界契约与工具依赖 | 已完成：世界的词汇、抽取器别名、Agent 写权限三者分别显式表达；快照读写归网关所有；工具上下文改为具名字段与协议 | `tests/agent/test_world_write_policy.py` 6 例；包级导入图 14 个包 0 环；[世界契约与工具依赖边界 ADR](world-contract-and-tool-boundaries.md) |
 | B7 引擎与界面边界 | 已完成：图查询与渲染归图所有；侧栏只调用引擎公开方法；读档先恢复策略再建解决器，修好「存档里的冲突解决策略从未生效」 | `tests/engine/test_engine_save_load.py` 5 例；legacy 门禁 308 passed；[引擎、图谱与界面边界 ADR](engine-graph-ui-boundaries.md) |
 | B8 模型、配置与失败面 | 已完成：两个入口的配置表入册；失败报告统一由 `safe_reason` 实现，不回显提示与上游正文；空模型名退回默认；检索故障不再伪装成「没有证据」；超时工具的结果不会提交状态 | `tests/utils/test_failure_reporting.py` 6 例 + API 2 例 + `tests/agent/test_tool_timeout.py` 2 例；[模型、配置与失败面契约 ADR](model-and-configuration-contract.md) |
-| B9 启动脚本、工具链与门禁 | 待执行 | 剩余兼容层的真实消费者、自动门禁 |
+| B9 启动脚本、工具链与门禁 | 已完成：生产启动器收敛到根目录唯一主体，`scripts/start/` 改为转发；5 个启动脚本与 8 个评测/数据脚本的项目根目录解析修正；评测脚本在 Windows GBK 控制台不再因 UnicodeEncodeError 中断；架构规范写成机器可执行的契约并接入 CI | 架构门禁 8 passed；反证实验注入 6 类违规（框架越界、新包、循环依赖、越级依赖、禁止依赖、游离模块）全部被门禁拦下；全量离线 421 passed / 12 skipped；真实后端平台门禁 142 passed；6 个 CLI 均可启动，`run_llm_judge.py` 与 `simple_model_eval.py` 在无网络下以 API 连接错误结束而非导入错误；[架构门禁与启动入口 ADR](architecture-gates-and-launcher.md) |
 | 预算与停止条件 | 本次预算边界为计划交付；未来实施预算尚未指定 | 每批后记已用时间及环境成本；预算耗尽时标明可恢复的下一步 |
 
 每轮更新本表和任务池。结项需同时满足：高价值条目已有唯一责任人和实现，废弃调用已迁移，兼容入口有消费者证据；全量扫描无新增未批准导入环；关键规则受可运行门禁约束；真实服务、旧数据和用户入口的验收结果可追溯。外部决定或测试环境仍缺时，对应项保留“待确认/未验”，可以结清其他已验证批次。连续复查只剩缺乏真实收益的拆分时，记录停止原因，不为行数指标继续改动。

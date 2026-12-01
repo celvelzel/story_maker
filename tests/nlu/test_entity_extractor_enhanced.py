@@ -1,33 +1,29 @@
 """Tests for NLU-2: enhanced entity extraction."""
 import pytest
 
-from src.nlu.entity_extractor import EntityExtractor, _ALL_TYPED_WORDS, _MAGIC_WORDS
+from src.nlu.entity_extractor import EntityExtractor, typed_word
 
 
 class TestExpandedWordLists:
     """Test that word lists are expanded."""
 
     def test_creature_words_expanded(self):
-        assert "zombie" in _ALL_TYPED_WORDS
-        assert _ALL_TYPED_WORDS["zombie"] == "creature"
-        assert "vampire" in _ALL_TYPED_WORDS
-        assert "minotaur" in _ALL_TYPED_WORDS
+        assert typed_word("zombie") == "creature"
+        assert typed_word("vampire") == "creature"
+        assert typed_word("minotaur") == "creature"
 
     def test_location_words_expanded(self):
-        assert "lair" in _ALL_TYPED_WORDS
-        assert _ALL_TYPED_WORDS["lair"] == "location"
-        assert "cavern" in _ALL_TYPED_WORDS
-        assert "sanctuary" in _ALL_TYPED_WORDS
+        assert typed_word("lair") == "location"
+        assert typed_word("cavern") == "location"
+        assert typed_word("sanctuary") == "location"
 
     def test_item_words_expanded(self):
-        assert "blade" in _ALL_TYPED_WORDS
-        assert _ALL_TYPED_WORDS["blade"] == "item"
-        assert "crown" in _ALL_TYPED_WORDS
+        assert typed_word("blade") == "item"
+        assert typed_word("crown") == "item"
 
     def test_magic_words_mapped_to_item(self):
-        assert "fireball" in _ALL_TYPED_WORDS
-        assert _ALL_TYPED_WORDS["fireball"] == "item"
-        assert "teleport" in _ALL_TYPED_WORDS
+        assert typed_word("fireball") == "item"
+        assert typed_word("teleport") == "item"
 
 
 class TestEntityExtractorBasic:

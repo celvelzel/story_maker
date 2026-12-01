@@ -95,10 +95,10 @@ def test_a_refused_write_leaves_the_world_untouched():
 
 
 def test_the_extractor_normalizes_into_the_vocabulary_of_the_world(monkeypatch):
-    from src.knowledge_graph.relation_extractor import _normalize_type
+    from src.knowledge_graph.relation_extractor import normalize_type
 
     monkeypatch.setattr(settings, "KG_ENTITY_TYPES", list(settings.KG_ENTITY_TYPES) + ["artifact"])
 
-    assert _normalize_type("npc") == "person"
-    assert _normalize_type("artifact") == "artifact"
-    assert _normalize_type("not a type") == "unknown"
+    assert normalize_type("npc") == "person"
+    assert normalize_type("artifact") == "artifact"
+    assert normalize_type("not a type") == "unknown"
