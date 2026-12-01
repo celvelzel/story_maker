@@ -10,6 +10,7 @@ rules and the transaction boundaries live in ``src.application``.
 from __future__ import annotations
 
 import json
+import logging
 import os
 from typing import Any
 from uuid import uuid4
@@ -33,8 +34,14 @@ from src.retrieval.ingestion import LoreIngestionService
 from src.retrieval.publication import LoreSearchService, PublishedVersions
 from src.retrieval.qdrant_store import QdrantVectorStore
 from src.retrieval.retriever import LoreRetriever
+from src.utils.failures import safe_reason
 
 from .schemas import ConfirmationResponse, CreateSessionRequest, ErrorBody, SessionResponse, TurnRequest, TurnResponse
+
+logger = logging.getLogger(__name__)
+
+#: The model the API asks for when the environment does not name one.
+DEFAULT_API_MODEL = "gpt-4o-mini"
 
 
 #: Stable error code to HTTP status. The codes are owned by the application
@@ -50,6 +57,7 @@ ERROR_STATUS = {
     "unsupported_media_type": 415,
     "document_index_failed": 422,
     "invalid_retrieval_query": 422,
+    "retrieval_failed": 503,
 }
 
 
@@ -71,7 +79,9 @@ def _build_default_model() -> AgentModel:
         base_url = os.getenv("OPENAI_BASE_URL", "").strip()
         if base_url:
             client_kwargs["base_url"] = base_url
-        return OpenAICompatibleModel(OpenAI(**client_kwargs), model=os.getenv("OPENAI_MODEL", "gpt-4o-mini"))
+        # An empty model name would ask the provider for nothing.
+        model = os.getenv("OPENAI_MODEL", "").strip() or DEFAULT_API_MODEL
+        return OpenAICompatibleModel(OpenAI(**client_kwargs), model=model)
     except Exception:
         # Missing optional SDK/configuration must not make the offline API
         # unusable; the readiness endpoint still exposes the storage state.
@@ -185,7 +195,13 @@ def create_app(
             raise ApplicationError("unsupported_media_type", "Only text/plain and text/markdown are supported by the lightweight parser", trace_id=trace_id)
         outcome = app.state.ingestion.ingest(world_id=world_id, document_id=document_id, filename=filename, content=await request.body(), media_type=media_type)
         if outcome.status.value == "failed":
-            raise ApplicationError("document_index_failed", outcome.error or "Document indexing failed", trace_id=trace_id)
+            # The reason stays in the document record and in the log; the
+            # client receives a stable message and the trace id.
+            logger.error(
+                "document indexing failed: trace_id=%s version_id=%s reason=%s",
+                trace_id, outcome.version_id, outcome.error,
+            )
+            raise ApplicationError("document_index_failed", "Document indexing failed", trace_id=trace_id)
         return {"version_id": outcome.version_id, "status": outcome.status.value, "chunk_count": outcome.chunk_count, "already_indexed": outcome.already_indexed, "warnings": outcome.warnings}
 
     @app.get("/api/v1/worlds/{world_id}/documents")
@@ -202,8 +218,12 @@ def create_app(
         try:
             top_k = int(request.query_params.get("top_k", "5"))
             context = app.state.lore_search.search(query, world_id=world_id, top_k=top_k)
-        except (TypeError, ValueError) as exc:
+        except ValueError as exc:
             raise ApplicationError("invalid_retrieval_query", str(exc), trace_id=trace_id)
+        except Exception as exc:
+            # A broken vector store is not the same as "no evidence".
+            logger.error("lore search failed: trace_id=%s reason=%s", trace_id, safe_reason(exc))
+            raise ApplicationError("retrieval_failed", "Lore retrieval failed", trace_id=trace_id)
         return context.model_dump(mode="json")
 
     @app.post("/api/v1/sessions", response_model=SessionResponse, status_code=201)

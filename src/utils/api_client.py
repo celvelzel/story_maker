@@ -19,16 +19,24 @@ import logging
 import time
 from typing import Any, Dict, List, Optional, Tuple
 
+from src.utils.failures import safe_reason
+
 logger = logging.getLogger(__name__)
 
 
 # ── Hybrid Mode Client Manager ────────────────────────────────
 class HybridClientManager:
-    """Manage multiple LLM clients for hybrid mode routing.
-    
+    """Select the client of a task from the configured mode.
+
     在混合模式下管理多个 LLM 客户端：
     - 本地客户端：用于创意任务（story generation）
     - API 客户端：用于结构化任务（option, relation, JSON）
+
+    .. warning::
+       运行时目前没有调用这个路由器。故事生成、选项生成、关系抽取和
+       冲突仲裁都直接使用模块级单例 ``llm_client``，因此 ``NLG_MODE``
+       在当前代码路径上不产生任何效果。把路由接上会让故事生成改走本地
+       模型，属于行为变更，见 D07。
     """
     
     _instance: Optional["HybridClientManager"] = None
@@ -204,6 +212,18 @@ class LLMClient:
         return self._client
 
     # ── public API ────────────────────────────────────────
+    def _model_name(self) -> str:
+        """Return the model this client talks to.
+
+        The local client talks to the local server, which serves the model
+        named by ``OPENAI_MODEL``.  The api client prefers the MIMO
+        settings and falls back to the OPENAI ones.  Using the cloud model
+        name for the local server would ask for a model it does not have.
+        """
+        if self._client_type == "local":
+            return self._settings.OPENAI_MODEL
+        return getattr(self._settings, "MIMO_MODEL", None) or self._settings.OPENAI_MODEL
+
     def chat(
         self,
         messages: List[Dict[str, str]],
@@ -233,21 +253,8 @@ class LLMClient:
         temperature = temperature if temperature is not None else self._settings.OPENAI_TEMPERATURE
         max_tokens = max_tokens or self._settings.OPENAI_MAX_TOKENS
 
-        # === 演示模式日志：请求接收 ===
-        print(f"\n{'='*50}")
-        print(f"[LLM] RECEIVED request")
-        print(f"{'='*50}")
-        for msg in messages:
-            role = msg.get("role", "unknown")
-            content = msg.get("content", "")
-            # 截断显示
-            preview = content[:100] + "..." if len(content) > 100 else content
-            print(f"  [{role}]: {preview}")
-        print(f"{'='*50}")
-
         # 构建 API 请求参数
-        # Prefer MIMO_MODEL for API client, fallback to OPENAI_MODEL
-        model = getattr(self._settings, "MIMO_MODEL", None) or self._settings.OPENAI_MODEL
+        model = self._model_name()
 
         kwargs: Dict[str, Any] = {
             "model": model,
@@ -259,7 +266,16 @@ class LLMClient:
         if json_mode:
             kwargs["response_format"] = {"type": "json_object"}
 
-        print(f"[LLM] PROCESSING (model={self._settings.OPENAI_MODEL}, temp={temperature}, max_tokens={max_tokens})")
+        # The request is described by its shape, never by its content: a
+        # prompt may hold the story, the system prompt or a credential.
+        logger.info(
+            "[LLM] request: model=%s, messages=%d, characters=%d, temperature=%s, max_tokens=%s",
+            model,
+            len(messages),
+            sum(len(str(message.get("content", ""))) for message in messages),
+            temperature,
+            max_tokens,
+        )
 
         # 重试循环：最多 3 次，快速退避（1s, 2s, 3s）
         last_exc: Optional[Exception] = None
@@ -274,9 +290,12 @@ class LLMClient:
                 if usage:
                     self._total_input_tokens += usage.prompt_tokens
                     self._total_output_tokens += usage.completion_tokens
-                    print(f"[LLM] DONE (elapsed: {elapsed:.1f}s, input: {usage.prompt_tokens} tokens, output: {usage.completion_tokens} tokens)")
+                    logger.info(
+                        "[LLM] done: elapsed=%.1fs, input=%d tokens, output=%d tokens",
+                        elapsed, usage.prompt_tokens, usage.completion_tokens,
+                    )
                 else:
-                    print(f"[LLM] DONE (elapsed: {elapsed:.1f}s)")
+                    logger.info("[LLM] done: elapsed=%.1fs", elapsed)
 
                 # 返回助手的回复内容
                 return response.choices[0].message.content or ""
@@ -284,12 +303,14 @@ class LLMClient:
                 last_exc = exc
                 # 快速退避：等待 attempt 秒（1, 2, 3）
                 wait = attempt
-                print(f"[LLM] WARNING: attempt {attempt} failed ({exc}). retry in {wait}s...")
-                logger.warning("LLM 调用第 %d 次失败 (%s)。%d 秒后重试…", attempt, exc, wait)
+                logger.warning(
+                    "LLM 调用第 %d 次失败 (%s)。%d 秒后重试…",
+                    attempt, safe_reason(exc), wait,
+                )
                 time.sleep(wait)
 
         # 所有重试均失败
-        raise RuntimeError(f"LLM 调用 3 次重试全部失败: {last_exc}")
+        raise RuntimeError(f"LLM 调用 3 次重试全部失败: {safe_reason(last_exc)}")
 
     def chat_json(
         self,
@@ -335,7 +356,12 @@ class LLMClient:
         if strict_parsed is not None:
             return strict_parsed
 
-        logger.error("JSON parse failed after strict retry. Initial raw:\n%s\nStrict raw:\n%s", raw, strict_raw)
+        # The body of the answer may repeat the prompt, so only its size
+        # and the position of the parse error are logged.
+        logger.error(
+            "JSON 解析失败（严格重试后）: initial=%d characters, strict=%d characters, error=%s",
+            len(raw), len(strict_raw), strict_error or last_error,
+        )
         if strict_error is not None:
             raise strict_error
         if last_error is not None:
@@ -534,6 +560,10 @@ def get_client_for_task(task_type: str = "default") -> LLMClient:
     参数：
         task_type: Task type ("story", "option", "relation", "json", "default")
     
+    .. note::
+       目前没有生产调用方使用这个函数；见 :class:`HybridClientManager`
+       的说明和决策 D07。
+
     返回：
         LLMClient: The appropriate client for the task
     """

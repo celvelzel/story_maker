@@ -160,6 +160,46 @@ def test_the_upload_response_reports_the_warnings_of_the_ingestion():
     assert uploaded.json()["warnings"] == []
 
 
+def test_a_failed_upload_does_not_return_the_internal_reason():
+    client = TestClient(create_app(retriever=LoreRetriever(InMemoryVectorStore(), HashEmbedding(16))))
+
+    failed = client.post(
+        "/api/v1/worlds/world-a/documents",
+        content=b"",
+        headers={"X-Document-Id": "rules", "X-Filename": "rules.md", "Content-Type": "text/markdown"},
+    )
+
+    assert failed.status_code == 422
+    assert failed.json()["code"] == "document_index_failed"
+    assert failed.json()["message"] == "Document indexing failed"
+    assert "document is empty" not in failed.json()["message"]
+
+
+def test_a_broken_vector_store_is_not_reported_as_no_evidence():
+    class FlakyStore(InMemoryVectorStore):
+        broken = False
+
+        def search(self, **kwargs):
+            if self.broken:
+                raise RuntimeError("the vector store is unreachable")
+            return super().search(**kwargs)
+
+    store = FlakyStore()
+    client = TestClient(create_app(retriever=LoreRetriever(store, HashEmbedding(16))))
+    client.post(
+        "/api/v1/worlds/world-a/documents",
+        content=b"# Rules\nThe moon gate opens in winter.",
+        headers={"X-Document-Id": "rules", "X-Filename": "rules.md", "Content-Type": "text/markdown"},
+    )
+    store.broken = True
+
+    response = client.get("/api/v1/worlds/world-a/lore/search", params={"q": "moon gate"})
+
+    assert response.status_code == 503
+    assert response.json()["code"] == "retrieval_failed"
+    assert response.json()["trace_id"]
+
+
 def test_api_validation_errors_use_stable_envelope():
     client = TestClient(create_app())
     response = client.post("/api/v1/sessions", json={"genre": ""}, headers={"X-Trace-Id": "trace-test"})

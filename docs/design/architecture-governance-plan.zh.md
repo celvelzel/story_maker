@@ -92,8 +92,8 @@ flowchart TD
 | T08 P1 | **已处理** ToolContext 已改为具名字段（`world_id`、`retriever`），检索能力用 agent 侧声明的 `LoreSearch` 协议约束。Qdrant 已实测：point_id 的 64 位 hex 被真实服务以 400 拒绝，`client.search` 在 1.20 客户端已不存在——该路径此前从未工作过，故改为 UUID 点 id 与 `query_points` 无数据迁移成本 | 客户端 1.20.0 对服务端 1.12.5 会打印版本兼容告警，受支持的版本配对与已有集合的 ID 变化转 D06 |
 | T09 P1 | **已处理** 三套词汇已分别显式表达：世界的词汇（`settings`，可配置）、抽取器的别名、Agent 的写权限（工具策略，固定字面量）。新增可识别实体不再自动扩大写权限；写入一个图存不下的类型会被拒绝，不再静默降级成 `unknown` | [世界契约与工具依赖边界 ADR](world-contract-and-tool-boundaries.md)；`tests/agent/test_world_write_policy.py` 6 例固定 |
 | T10 P1 | **已处理** 图查询与渲染已归图所有（`entity_keys` / `entity_names` / `entity_records` / `render_html`），引擎与侧栏不再访问 `kg.graph`；侧栏只调用 `engine.kg_summary()` / `render_graph_html()` / `regenerate_options()`。`load_game` 原先在恢复策略之前就建好冲突解决器，**存档里的冲突解决策略从未生效**，现已改为先恢复策略再重建解决器，并补回被丢弃的 `importance_mode` / `summary_mode` | [引擎、图谱与界面边界 ADR](engine-graph-ui-boundaries.md)；`tests/engine/test_engine_save_load.py` 5 例 |
-| T11 P1 | **已见** `Settings` 读取 .env，API 工厂读 os.getenv；两入口模型默认值不同。`get_client_for_task` 有路由逻辑，故事生成、选项和关系抽取却有直接调用单例的实际路径 | B8 先列真实路由矩阵，保留可观察的默认值。切换本地/云、费用或质量进待确认 |
-| T12 P1 | **已见** 传统模型客户端输出消息预览、JSON 修复失败时记录原文；平台定义安全错误及 trace；摄取失败把截短的异常写入文档 record 并经 API 返回 | B8 建错误分类与可见字段清单，分别约束 HTTP、SSE、日志及持久记录。保留诊断定位能力 |
+| T11 P1 | **已处理（记录）** 两个入口的配置表已写进 ADR。实测：**运行时没有任何地方调用 `get_client_for_task`**，故事、选项、关系抽取、冲突仲裁和评测全部直接用 `llm_client` 单例（云端），因此 `NLG_MODE` 当前不产生任何效果。接上路由或撤掉承诺都会改变行为，转 D07 | [模型、配置与失败面契约 ADR](model-and-configuration-contract.md)；本地客户端曾把云端模型名发给本地服务，已按客户端类型分开 |
+| T12 P1 | **已处理** 失败报告统一由 `src/utils/failures.py::safe_reason` 实现：日志、HTTP 与记录都只报种类、状态码和大小，不回显提示、上游正文或凭据。上传失败改为固定文案 + `trace_id`（细节留在记录和日志）；检索基础设施故障返回 `503 retrieval_failed`，不再表现为「没有证据」 | `tests/utils/test_failure_reporting.py` 6 例、`tests/api/test_api.py` 2 例、`tests/agent/test_tool_timeout.py` 2 例 |
 | T13 P1 | **已见** 根目录与 `scripts/start/` 各有一对近似生产启动脚本；嵌套脚本从自身目录上移一级，实际落在 scripts 目录，后续按相对路径启动 app。部分评测脚本也自行插入父目录 | B9 核对文档和 OS 调用契约，保留根入口并转发参数、退出码。验证从任意工作目录启动 |
 | T14 P2 | **已见** theme.py 786 行、graph.py 810 行、game_engine.py 725 行；`lib/` 是第三方 JS/CSS，UI 还依赖 Streamlit 选择器。行数不能说明拆分后更易改动 | B7/B9 以具体修改点与兼容视图为触发器。只有反复改动的业务责任或重复视觉规则才提取 |
 | T15 P1 | **已见** `record_tool_call` 有协议与后端实现，未找到平台生产路径调用；架构 ADR 写有 ToolCall 持久化。运行事件、回合快照与审计表语义不完全相同 | B3 标记契约差距，确认审计粒度及可存字段后再接线。不能据“无调用”直接删除 |
@@ -236,7 +236,8 @@ python -m pytest tests/retrieval/test_ingestion.py tests/persistence/test_reposi
 | B5 资料可见性 | 已完成：文档表是可见性的唯一权威，摄取按「写向量 → 短事务发布 → 事务外清理」执行；Qdrant 适配器按真实服务契约修复（UUID 点 id、`query_points`、版本过滤） | `tests/retrieval/test_publication.py` 7 例 + API 3 例 + 真实 Qdrant 10 例通过；CI 增加 qdrant 作业；[资料发布与可见性契约 ADR](lore-publication-contract.md) |
 | B6 世界契约与工具依赖 | 已完成：世界的词汇、抽取器别名、Agent 写权限三者分别显式表达；快照读写归网关所有；工具上下文改为具名字段与协议 | `tests/agent/test_world_write_policy.py` 6 例；包级导入图 14 个包 0 环；[世界契约与工具依赖边界 ADR](world-contract-and-tool-boundaries.md) |
 | B7 引擎与界面边界 | 已完成：图查询与渲染归图所有；侧栏只调用引擎公开方法；读档先恢复策略再建解决器，修好「存档里的冲突解决策略从未生效」 | `tests/engine/test_engine_save_load.py` 5 例；legacy 门禁 308 passed；[引擎、图谱与界面边界 ADR](engine-graph-ui-boundaries.md) |
-| B8–B9 配置、工具链 | 待执行 | 行为差异、剩余兼容层的真实消费者、自动门禁 |
+| B8 模型、配置与失败面 | 已完成：两个入口的配置表入册；失败报告统一由 `safe_reason` 实现，不回显提示与上游正文；空模型名退回默认；检索故障不再伪装成「没有证据」；超时工具的结果不会提交状态 | `tests/utils/test_failure_reporting.py` 6 例 + API 2 例 + `tests/agent/test_tool_timeout.py` 2 例；[模型、配置与失败面契约 ADR](model-and-configuration-contract.md) |
+| B9 启动脚本、工具链与门禁 | 待执行 | 剩余兼容层的真实消费者、自动门禁 |
 | 预算与停止条件 | 本次预算边界为计划交付；未来实施预算尚未指定 | 每批后记已用时间及环境成本；预算耗尽时标明可恢复的下一步 |
 
 每轮更新本表和任务池。结项需同时满足：高价值条目已有唯一责任人和实现，废弃调用已迁移，兼容入口有消费者证据；全量扫描无新增未批准导入环；关键规则受可运行门禁约束；真实服务、旧数据和用户入口的验收结果可追溯。外部决定或测试环境仍缺时，对应项保留“待确认/未验”，可以结清其他已验证批次。连续复查只剩缺乏真实收益的拆分时，记录停止原因，不为行数指标继续改动。
