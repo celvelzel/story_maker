@@ -7,6 +7,7 @@ is broken again.
 """
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Dict, List, Set, Tuple
 
 import pytest
@@ -196,3 +197,21 @@ def test_no_semantics_is_implemented_twice(sources: List[SourceFile]) -> None:
         + ".  Keep one implementation and let the others call it."
     )
 
+
+def test_a_nested_checkout_is_not_read_as_part_of_the_repository(tmp_path: Path) -> None:
+    """A worktree inside the repository is a copy, not a second implementation.
+
+    Staged refactors are developed in isolated worktrees, and the repository
+    keeps them in ``.worktrees``.  Reading that copy would make every module
+    look as if it existed twice, so the walk stops at a directory that carries
+    its own ``.git`` entry.
+    """
+    checkout = tmp_path / "worktree"
+    checkout.mkdir()
+    (checkout / ".git").write_text("gitdir: elsewhere\n", encoding="utf-8")
+    (checkout / "module.py").write_text("def shared():\n    return 1\n", encoding="utf-8")
+    (tmp_path / "module.py").write_text("def shared():\n    return 1\n", encoding="utf-8")
+
+    discovered = {source.path for source in iter_source_files(tmp_path)}
+
+    assert discovered == {tmp_path / "module.py"}

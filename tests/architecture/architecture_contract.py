@@ -15,6 +15,7 @@ that fails on the current tree trains people to ignore it.
 from __future__ import annotations
 
 import ast
+import os
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Dict, FrozenSet, Iterator, List, Optional, Sequence, Set, Tuple
@@ -166,9 +167,9 @@ class SourceFile:
     tree: ast.Module
 
 
-def module_name(path: Path) -> str:
+def module_name(path: Path, root: Optional[Path] = None) -> str:
     """Return the dotted module name of a file."""
-    relative = path.relative_to(REPOSITORY_ROOT).with_suffix("")
+    relative = path.relative_to(root or REPOSITORY_ROOT).with_suffix("")
     parts = list(relative.parts)
     if parts[-1] == "__init__":
         parts.pop()
@@ -188,18 +189,38 @@ def package_of(module: str) -> str:
     return parts[0]
 
 
+def _python_files(base: Path) -> Iterator[Path]:
+    """Yield the Python files under a directory, without entering a checkout.
+
+    A git worktree or a clone keeps a ``.git`` entry in its own top
+    directory.  Such a directory holds a copy of the project rather than part
+    of it, and reading that copy would make every module look as if it existed
+    twice.  Staged refactors are developed in isolated worktrees, so the walk
+    stops at a checkout rather than at a list of directory names.
+    """
+    found: List[Path] = []
+    for directory, subdirectories, file_names in os.walk(base):
+        subdirectories[:] = sorted(
+            name
+            for name in subdirectories
+            if name not in IGNORED_DIRECTORIES
+            and not (Path(directory) / name / ".git").exists()
+        )
+        for file_name in file_names:
+            if file_name.endswith(".py"):
+                found.append(Path(directory) / file_name)
+    yield from sorted(found)
+
+
 def iter_source_files(root: Optional[Path] = None) -> Iterator[SourceFile]:
     """Yield every Python file of the repository with its parsed tree."""
     base = root or REPOSITORY_ROOT
-    for path in sorted(base.rglob("*.py")):
-        relative = path.relative_to(base)
-        if any(part in IGNORED_DIRECTORIES for part in relative.parts):
-            continue
+    for path in _python_files(base):
         try:
             tree = ast.parse(path.read_text(encoding="utf-8"), str(path))
         except (SyntaxError, UnicodeDecodeError):
             continue
-        module = module_name(path)
+        module = module_name(path, base)
         yield SourceFile(path=path, module=module, package=package_of(module), tree=tree)
 
 
