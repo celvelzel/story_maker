@@ -19,6 +19,17 @@ def postgres_url() -> str:
     return url
 
 
+@pytest.fixture(scope="module")
+def qdrant_url() -> str:
+    """The URL of a disposable Qdrant server for the vector store contract."""
+    import os
+
+    url = os.getenv("TEST_QDRANT_URL", "").strip()
+    if not url:
+        pytest.skip("TEST_QDRANT_URL is not set; skipping the Qdrant contract")
+    return url
+
+
 @pytest.fixture
 def postgres_database(postgres_url):
     """Return an engine on an empty PostgreSQL database and a reset helper.
