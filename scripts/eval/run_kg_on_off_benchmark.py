@@ -18,7 +18,6 @@ import argparse
 import json
 import statistics
 import sys
-import time
 import types
 from dataclasses import asdict, dataclass
 from datetime import datetime
@@ -30,14 +29,12 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
+from scripts.eval._benchmark_session import measure_session
 from src.evaluation.benchmark import (
     AUTO_KEYS,
     DIMENSIONS,
-    default_auto_metrics,
-    default_llm_scores,
     format_metric,
     format_score,
-    latency_stats,
     percentile,
 )
 
@@ -78,80 +75,11 @@ def _disable_kg_runtime(engine: Any) -> None:
 
 
 def run_one_session(session_id: int, condition: str, genre: str, max_turns: int) -> SessionResult:
-    from src.engine.game_engine import GameEngine
-    from src.evaluation.llm_judge import judge
-    from src.evaluation.metrics import full_evaluation
-
-    latencies: list[float] = []
-    kg_enabled = condition == "kg_on"
-
-    try:
-        engine = GameEngine(genre=genre)
-        if not kg_enabled:
-            _disable_kg_runtime(engine)
-
-        opening = engine.start_game()
-        if not kg_enabled:
-            _disable_kg_runtime(engine)
-
-        options = opening.options
-        turns = 0
-
-        while turns < max_turns and options:
-            action = options[0].text
-            t0 = time.perf_counter()
-            result = engine.process_turn(action)
-            elapsed = time.perf_counter() - t0
-            latencies.append(elapsed)
-
-            options = result.options
-            turns += 1
-
-        auto = full_evaluation(
-            texts=engine.all_story_texts,
-            entity_names=engine.kg_entity_names,
-            turn_conflict_counts=engine.turn_conflict_counts,
-            kg_turn_stats=engine.kg_density_inputs,
-        )
-        llm_scores = judge("\n".join(engine.all_story_texts))
-        stats = latency_stats(latencies)
-
-        return SessionResult(
-            session_id=session_id,
-            condition=condition,
-            genre=genre,
-            turns_executed=turns,
-            response_mean_s=stats["mean"],
-            response_p50_s=stats["p50"],
-            response_p90_s=stats["p90"],
-            response_p95_s=stats["p95"],
-            response_std_s=stats["std"],
-            response_min_s=stats["min"],
-            response_max_s=stats["max"],
-            auto_metrics={k: float(auto.get(k, 0.0)) for k in AUTO_KEYS},
-            llm_judge={
-                **{d: int(llm_scores.get(d, 0)) for d in DIMENSIONS},
-                "average": float(llm_scores.get("average", 0.0)),
-            },
-        )
-    except Exception as exc:
-        stats = latency_stats(latencies)
-        return SessionResult(
-            session_id=session_id,
-            condition=condition,
-            genre=genre,
-            turns_executed=len(latencies),
-            response_mean_s=stats["mean"],
-            response_p50_s=stats["p50"],
-            response_p90_s=stats["p90"],
-            response_p95_s=stats["p95"],
-            response_std_s=stats["std"],
-            response_min_s=stats["min"],
-            response_max_s=stats["max"],
-            auto_metrics=default_auto_metrics(),
-            llm_judge=default_llm_scores(),
-            error=str(exc),
-        )
+    configure = None if condition == "kg_on" else _disable_kg_runtime
+    return SessionResult(
+        session_id=session_id, condition=condition, genre=genre,
+        **measure_session(genre, max_turns, configure=configure),
+    )
 
 
 def _aggregate_condition(results: list[SessionResult], condition: str) -> dict[str, Any]:

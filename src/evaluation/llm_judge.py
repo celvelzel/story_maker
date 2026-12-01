@@ -19,6 +19,8 @@ from openai import OpenAI
 
 from config import settings
 
+from .benchmark import DIMENSIONS
+
 logger = logging.getLogger(__name__)
 
 # LLM 评判者系统提示：定义评判者角色和评分标准
@@ -58,19 +60,6 @@ Return JSON:
   "local_coherence": <int>
 }}
 """
-
-# 评估维度列表
-DIMENSIONS = [
-    "narrative_quality",  # 叙事质量
-    "consistency",         # 一致性
-    "player_agency",      # 玩家能动性
-    "creativity",         # 创意
-    "pacing",             # 节奏
-    "option_relevance",   # 选项相关性
-    "causal_link",        # 行动-状态因果链
-    "local_coherence",    # 局部连贯性
-]
-
 
 def _extract_json_object(raw: object) -> Dict[str, object]:
     """Parse model response into a dict with robust fallbacks."""
