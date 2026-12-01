@@ -8,7 +8,7 @@ Internal module API documentation for StoryWeaver.
   - Frontend interaction model (TurnResult, StoryOption, GameState, EmotionResult)
   - Game engine orchestrator (`GameEngine` with lazy NLU loading, save/load)
   - NLU module APIs: `IntentClassifier`, `EntityExtractor`, `CoreferenceResolver`, `SentimentAnalyzer`
-  - NLG module APIs: `StoryGenerator`, `OptionGenerator`, hybrid NLG routing (`NLG_MODE`)
+  - NLG module APIs: `StoryGenerator`, `OptionGenerator`, current model routing
   - Knowledge graph APIs: `KnowledgeGraph`, `RelationExtractor`, `ConflictDetector`
   - Evaluation APIs: 8 automatic metrics + 8-dimension LLM judge scoring
   - Runtime session persistence: `save_runtime_session`, `load_runtime_session`, `is_active` lifecycle flag

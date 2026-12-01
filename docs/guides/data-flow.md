@@ -73,23 +73,7 @@
 
 ## 4. NLG 后端选择
 
-项目支持三种 NLG 后端（通过 `config.py` 的 `NLG_MODE` 控制）：
-
-| 模式 | 说明 |
-|------|------|
-| `api` | 远程 OpenAI 兼容 API（默认 Mimo API） |
-| `local` | 本地 llama.cpp 服务器（通过 `OPENAI_BASE_URL` 指向 127.0.0.1:8081） |
-| `hybrid` | 混合模式：创意任务用本地 Qwen3，结构化任务用远程 API |
-
-### 关键配置字段
-
-| 字段 | 默认值 | 说明 |
-|------|--------|------|
-| `NLG_MODE` | `"hybrid"` | NLG 后端选择 |
-| `OPENAI_BASE_URL` | 远程 API URL | 本地模式改为 `http://127.0.0.1:8081/v1` |
-| `OPENAI_MODEL` | `"mimo-v2-flash"` | 本地模式改为 `"qwen3-4b"` |
-| `OPENAI_TIMEOUT_CONNECT` | `10.0` | 连接超时（秒），CPU 推理建议 `30.0` |
-| `OPENAI_TIMEOUT_READ` | `60.0` | 读取超时（秒），CPU 推理建议 `180.0` |
+传统故事、选项和关系抽取使用已配置的云端客户端。兼容字段 `NLG_MODE` 不改变当前主流程的路由。两套入口的模型名、超时与配置来源见[模型与配置契约](../design/model-and-configuration-contract.md)。
 
 ## 5. 实现索引（关键文件）
 
@@ -101,7 +85,7 @@
 6. `src/knowledge_graph/graph.py` — 知识图谱（NetworkX MultiDiGraph）
 7. `src/knowledge_graph/relation_extractor.py` — 关系抽取（LLM 结构化输出）
 8. `src/knowledge_graph/conflict_detector.py` — 冲突检测（规则 + LLM 校验）
-9. `src/nlg/story_generator.py` — 故事生成（支持 api/local/hybrid）
+9. `src/nlg/story_generator.py` — 故事生成
 10. `src/nlg/option_generator.py` — 选项生成
 11. `config.py` — 全局配置（Pydantic Settings）
 12. `app.py` — Streamlit 应用入口

@@ -29,7 +29,7 @@
 StoryWeaver 是一个交互式文字冒险游戏引擎，结合了以下核心能力：
 
 - **NLU（自然语言理解）：** 意图分类（DistilBERT + 关键词兜底）、实体抽取（spaCy + 名词短语 + KG 上下文）、共指消解（fastcoref + 规则兜底）、情感/情绪分析（distilroberta + 关键词兜底）。
-- **NLG（自然语言生成）：** 基于 LLM 的混合式故事与选项生成。支持通过可配置路由切换 `api`、`local` 和 `hybrid` 三种模式。
+- **NLG（自然语言生成）：** 通过配置的云端客户端生成故事与选项。
 - **KG（知识图谱）：** 动态世界状态追踪，支持冲突检测（规则 + 时序 + LLM）、多策略解决、重要性评分（composite/incremental/degree_only）以及分层摘要生成。
 
 ### 架构
@@ -273,7 +273,7 @@ NLU 抽取的实体。
 2. **意图分类** — DistilBERT 微调分类器（含关键词兜底）
 3. **情感分析** — distilroberta 情绪分类器（含关键词兜底）
 4. **实体抽取** — spaCy NER + 名词短语启发式 + KG 上下文模糊匹配
-5. **故事生成** — LLM 继续叙事（由 NLG_MODE 路由）
+5. **故事生成** — 通过已配置的云端客户端继续叙事
 6. **KG 更新** — LLM 抽取实体与关系（dual_extract 或 story_only 模式）
 7. **冲突检测与解决** — 规则 + 时序 + LLM 检测，配合可配置的解决策略
 8. **选项生成** — LLM 生成 3 个带风险等级的玩家选择
@@ -345,15 +345,9 @@ NLU 抽取的实体。
 
 - `generate(story_text, kg_summary, num_options=None) -> List[StoryOption]` — 返回上下文相关的玩家选项
 
-### 6.3 混合 NLG 路由
+### 6.3 模型路由
 
-`src/utils/api_client.py` 中的 `LLMClient` 和 `HybridClientManager` 支持三种模式：
-
-| NLG_MODE | 故事生成 | 选项/关系生成 |
-|----------|-----------------|---------------------------|
-| `api` | Mimo/OpenAI API | Mimo/OpenAI API |
-| `local` | 本地 Qwen3 (llama.cpp) | 本地 Qwen3 (llama.cpp) |
-| `hybrid` | 本地 Qwen3 (llama.cpp) | Mimo/OpenAI API |
+传统故事入口使用已配置的云端客户端。`NLG_MODE` 保留为兼容配置，当前故事、选项和关系抽取不会随它切换。完整配置以[模型与配置契约](../design/model-and-configuration-contract.md)为准。
 
 ---
 
@@ -477,7 +471,7 @@ NLU 抽取的实体。
 
 | 参数 | 默认值 | 描述 |
 |-----------|---------|-------------|
-| `NLG_MODE` | `hybrid` | `api`、`local` 或 `hybrid` |
+| `NLG_MODE` | `hybrid` | 兼容配置，当前主流程不据此路由 |
 | `NUM_OPTIONS` | `3` | 每回合玩家选项数 |
 
 ### 知识图谱设置

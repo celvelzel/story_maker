@@ -1,5 +1,7 @@
 # 混合 NLG 架构
 
+> 历史设计。本文描述显式调用路由器时的配置与实验。当前常规故事流程未接入该路由器，以[模型与配置契约](model-and-configuration-contract.md)为准。
+
 > **最后更新：** 2026-04-01  
 > **模块：** `src/nlg/`、`src/utils/api_client.py`
 
