@@ -188,3 +188,40 @@ def test_api_rejecting_a_confirmation_fails_the_run():
     trace = client.get(f"/api/v1/runs/{turn['run_id']}/trace").json()
     assert trace["termination_reason"] == "confirmation_rejected"
     assert client.get(f"/api/v1/sessions/{session['session_id']}").json()["world_version"] == 0
+
+
+def test_turn_response_exposes_the_contract_fields_only():
+    client = TestClient(create_app(model=FakeAgentModel([ModelResponse(content="hello")])))
+    session = client.post("/api/v1/sessions", json={}).json()
+
+    body = client.post(f"/api/v1/sessions/{session['session_id']}/turns", json={"message": "hi"}).json()
+
+    assert set(body) == {"run_id", "trace_id", "state", "termination_reason", "text", "confirmation", "tool_results"}
+    assert body["text"] == "hello"
+
+
+def test_a_turn_carries_the_request_trace_id():
+    client = TestClient(create_app(model=FakeAgentModel([ModelResponse(content="hello")])))
+    session = client.post("/api/v1/sessions", json={}).json()
+
+    body = client.post(
+        f"/api/v1/sessions/{session['session_id']}/turns",
+        json={"message": "hi"},
+        headers={"X-Trace-Id": "trace-1"},
+    ).json()
+
+    assert body["trace_id"] == "trace-1"
+
+
+def test_a_refused_use_case_uses_the_stable_error_envelope():
+    client = TestClient(create_app())
+
+    response = client.get("/api/v1/sessions/missing", headers={"X-Trace-Id": "trace-1"})
+
+    assert response.status_code == 404
+    assert response.json() == {
+        "code": "not_found",
+        "message": "Session not found",
+        "trace_id": "trace-1",
+        "details": [],
+    }

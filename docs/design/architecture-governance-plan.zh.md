@@ -86,7 +86,7 @@ flowchart TD
 | T02 P1 | **已见** `app._persist_runtime_session` 和 `ui/sections/evaluation._persist_runtime_session` 均保存引擎并手列同一组元数据，恢复又逐字段读取。新游戏/行动/评测三个路径实际调用 | B1 统一字段装配；覆盖真实触发点后删除两份副本 |
 | T03 P1 | **已见** `_DEFAULTS` 含可变列表/字典，初始化直接赋值；`app.py` 把 process_action 写入 session，chat 再取出。**待测** 两个会话的对象身份、首轮重跑表现 | B1 分别测试会话隔离、控件触发次数，必要时改为新鲜默认值和显式回调 |
 | T04 P1 | **已见** `agent/tools/world_tools.py` 产生摘要，`apps/api/main.py::_proposal_hash` 独立重算。JSON 空格、编码、排序均影响已保存的提案 | B2 建立兼容向量，将两端迁到提案所有者 |
-| T05 P1 | **已见** API 工厂嵌套 HTTP、数据库、模型、Qdrant 连接、确认和回合编排；直接导入私有 `_MemoryState`，并访问 `world.kg` 生成快照 | B3 分离装配和两个有事务的用例；保留工厂及原注入路径 |
+| T05 P1 | **已处理** B3 已分离装配与用例：私有 `_MemoryState` 改为公开 `InMemoryState` 与工厂；回合与确认事务迁入 `src/application/`；API 不再访问 `world.kg` | 文档摄取与检索可见性仍留在 API 路由，归 B5 |
 | T06 P0 | **已见** 内存仓库逐操作加锁，UoW 的 commit/rollback 无操作；SQL 有事务和锁。查询同 key 后才跑模型并保存。顺序重放测试不覆盖并发。ORM 同时声明单键唯一和复合唯一，修订 0002 建复合唯一索引 | B4 做数据结构指纹、回滚和竞争实验；分别处理能确定的后端差异与待定的并发响应 |
 | T07 P0 | **已见** 摄取在数据库事务内调用 `remove_version`；新 Chunk 默认 active，搜索不核对文档表；失败版本可按同样输入算出同 ID。**待测** 部分 upsert、进程中断、替换失败后的可见性和重试差异 | B5 单独设计和验证发布顺序，从 SQL 真值推导可见版本，延后清理 |
 | T08 P1 | **已见** ToolContext 以 metadata 字典传检索器及 world_id；API 注入 retriever 为 Any，向量存储删除借助 getattr。Qdrant point_id 来自完整 SHA-256 hex，真实服务接受度与客户端方法兼容尚未实测 | B5/B6 先跑真实临时集合，再收紧协议。已有集合的 ID 变化转待确认 |
@@ -231,7 +231,7 @@ python -m pytest tests/retrieval/test_ingestion.py tests/persistence/test_reposi
 | B0 行为基线 | 已完成，见 [基线报告](../reports/architecture-governance-baseline-2026-12-01.md)；轻量环境 326 passed / 2 skipped，平台 32 passed，迁移到 head | B1 起每批追加"最近门禁"结果 |
 | B1 UI 存档投影 | 已完成：`state_manager` 成为唯一写入方，两份重复实现与隐藏回调已删除 | 契约测试 `tests/test_state_manager.py`；payload 键集、默认值隔离、写入顺序已固定 |
 | B2 提案摘要 | 已完成：摘要算法收敛到 `contracts.proposal_digest`，API 私有副本已删除 | 黄金摘要固定值锁定持久化格式；新增改参拒绝、过期、拒绝三类负向用例 |
-| B3 API 用例 | 待执行 | 每个子批的 commit、迁移/删除列表、契约测试、复审记录 |
+| B3 API 用例 | 已完成：装配与用例分离。`src/application/` 拥有会话、回合与确认用例及其事务边界，API 只做请求解析与错误映射 | 用例测试 16 例（`tests/application/`）、API 回归 12 例；平台门禁 59 passed，全量离线 362 passed；[用例层 ADR](application-use-cases.md) |
 | B4–B6 后端一致性、资料发布、工具契约 | 待执行，涉及 D04–D08 的部分独立挂起 | 失败注入、重启、并发和真实服务证据，待确认项负责人 |
 | B7–B9 引擎、配置、工具链 | 待执行 | 行为差异、剩余兼容层的真实消费者、自动门禁 |
 | 预算与停止条件 | 本次预算边界为计划交付；未来实施预算尚未指定 | 每批后记已用时间及环境成本；预算耗尽时标明可恢复的下一步 |

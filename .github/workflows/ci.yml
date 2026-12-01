@@ -15,7 +15,7 @@ jobs:
         with:
           python-version: "3.11"
       - run: pip install -r requirements-api.txt
-      - run: python -m pytest tests/agent tests/retrieval tests/api tests/persistence -q
+      - run: python -m pytest tests/agent tests/application tests/retrieval tests/api tests/persistence -q
 
   legacy:
     name: legacy offline gate
