@@ -27,7 +27,8 @@ jobs:
         with:
           python-version: "3.11"
       - run: pip install -r requirements-api.txt
-      - run: python -m pytest tests/engine tests/evaluation tests/integration tests/kg tests/nlg tests/nlu tests/performance tests/utils tests/test_start_game.py -m "not model and not network and not ui" -q
+      - run: pip install streamlit
+      - run: python -m pytest tests/engine tests/evaluation tests/integration tests/kg tests/nlg tests/nlu tests/performance tests/utils tests/test_start_game.py tests/test_state_manager.py tests/test_rerun.py -m "not model and not network" -q
 
   migration:
     runs-on: ubuntu-latest

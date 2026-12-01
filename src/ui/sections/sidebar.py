@@ -11,11 +11,9 @@ import streamlit.components.v1 as components
 
 from config import settings
 from src.engine.game_engine import GameEngine
+from src.engine.runtime_session import RUNTIME_METADATA_FILENAMES
 from src.knowledge_graph.visualizer import render_kg_html
-
-
-def _runtime_save_dir() -> Path:
-    return Path(settings.KG_SAVE_DIR)
+from src.ui.state_manager import runtime_save_dir
 
 
 def _story_turn_count() -> int:
@@ -29,7 +27,7 @@ def _list_save_slots(save_dir: Path) -> list[dict[str, str]]:
         return slots
 
     for file in save_dir.glob("*.json"):
-        if file.name == "runtime_session.json" or file.name == "runtime_engine.json":
+        if file.name in RUNTIME_METADATA_FILENAMES:
             continue
 
         try:
@@ -226,7 +224,7 @@ def render_sidebar() -> None:
 
         st.markdown("<div class='section-title'>&#x2699; Settings</div>", unsafe_allow_html=True)
         with st.expander("💾 Save / Load", expanded=False):
-            save_slots = _list_save_slots(_runtime_save_dir())
+            save_slots = _list_save_slots(runtime_save_dir())
             if save_slots:
                 selected_idx = st.selectbox(
                     "Choose a save slot",

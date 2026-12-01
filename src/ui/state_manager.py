@@ -3,13 +3,19 @@
 Handles initialization, persistence, and restoration of session state.
 """
 
+import copy
 import logging
 import streamlit as st
 from pathlib import Path
+from typing import Any, Mapping, MutableMapping
+
 from src.engine.game_engine import GameEngine
 from src.engine.runtime_session import (
     deserialize_options,
     load_runtime_session,
+    runtime_engine_path,
+    save_runtime_session,
+    serialize_options,
 )
 from config import settings
 
@@ -20,6 +26,7 @@ logger = logging.getLogger(__name__)
 _MAX_HISTORY_SIZE = 100  # 保留的最大历史记录数
 _MAX_CONSISTENCY_HISTORY = 50  # 保留的最大一致性历史数
 _MAX_NLU_DEBUG_SIZE = 20  # 保留的最大 NLU 调试信息条数
+RUNTIME_SESSION_PAYLOAD_VERSION = 1
 
 
 _DEFAULTS = {
@@ -48,11 +55,73 @@ _DEFAULTS = {
 }
 
 
-def initialize_state() -> None:
-    """Initialize session state with default values."""
+def initialize_state(session_state: MutableMapping[str, Any] | None = None) -> None:
+    """Initialize session state with default values.
+
+    Defaults are copied on assignment so that two sessions never share the same
+    mutable list or dict instance.
+    """
+    target = st.session_state if session_state is None else session_state
     for key, value in _DEFAULTS.items():
-        if key not in st.session_state:
-            st.session_state[key] = value
+        if key not in target:
+            target[key] = copy.deepcopy(value)
+
+
+def runtime_save_dir() -> Path:
+    """Return the directory that holds the runtime session files."""
+    return Path(settings.KG_SAVE_DIR)
+
+
+def runtime_session_payload(
+    engine: GameEngine,
+    engine_file: Path,
+    session_state: Mapping[str, Any],
+) -> dict[str, Any]:
+    """Build the persisted runtime session payload from the live session state."""
+    return {
+        "version": RUNTIME_SESSION_PAYLOAD_VERSION,
+        "genre": engine.genre,
+        "history": session_state["history"],
+        "consistency_history": session_state["consistency_history"],
+        "kg_html": session_state["kg_html"],
+        "options": serialize_options(session_state["options"]),
+        "nlu_debug": session_state["nlu_debug"],
+        "chat_fold_mode": session_state["chat_fold_mode"],
+        "last_elapsed": session_state["last_elapsed"],
+        "intent_model_path": session_state["intent_model_path"],
+        "kg_conflict_resolution": session_state["kg_conflict_resolution"],
+        "kg_extraction_mode": session_state["kg_extraction_mode"],
+        "kg_importance_mode": session_state["kg_importance_mode"],
+        "kg_summary_mode": session_state["kg_summary_mode"],
+        "eval_result": session_state["eval_result"],
+        "eval_auto": session_state["eval_auto"],
+        "eval_llm": session_state["eval_llm"],
+        "eval_prev_auto": session_state["eval_prev_auto"],
+        "eval_prev_llm": session_state["eval_prev_llm"],
+        "eval_at": session_state["eval_at"],
+        "engine_file": str(engine_file),
+    }
+
+
+def persist_runtime_session(
+    session_state: MutableMapping[str, Any] | None = None,
+    save_dir: Path | None = None,
+) -> str | None:
+    """Persist the engine snapshot and the runtime session metadata.
+
+    This is the single writer for the runtime session files. The engine snapshot
+    is written first so that the metadata never points at a missing snapshot.
+    """
+    state = st.session_state if session_state is None else session_state
+    engine: GameEngine | None = state.get("engine")
+    if engine is None:
+        return None
+
+    target_dir = runtime_save_dir() if save_dir is None else Path(save_dir)
+    engine_file = runtime_engine_path(target_dir)
+    engine.save_game(str(engine_file))
+    save_runtime_session(target_dir, runtime_session_payload(engine, engine_file, state))
+    return str(engine_file)
 
 
 def is_runtime_session_active(save_dir: Path) -> bool:
@@ -133,7 +202,9 @@ __all__ = [
     "initialize_state",
     "restore_runtime_session",
     "is_runtime_session_active",
-    "_DEFAULTS",
+    "runtime_save_dir",
+    "runtime_session_payload",
+    "persist_runtime_session",
     "cleanup_session_state",
 ]
 

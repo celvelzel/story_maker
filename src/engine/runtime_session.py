@@ -9,6 +9,7 @@ from src.nlg.option_generator import StoryOption
 
 RUNTIME_SESSION_FILENAME = "runtime_session.json"
 RUNTIME_ENGINE_FILENAME = "runtime_engine.json"
+RUNTIME_METADATA_FILENAMES = frozenset({RUNTIME_SESSION_FILENAME, RUNTIME_ENGINE_FILENAME})
 
 
 def runtime_session_path(save_dir: str | Path) -> Path:

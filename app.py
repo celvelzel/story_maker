@@ -12,10 +12,8 @@ from __future__ import annotations
 
 import os
 import sys
-import time
 import signal
 import atexit
-import logging
 from pathlib import Path
 
 import streamlit as st
@@ -27,28 +25,23 @@ from src.engine.game_engine import GameEngine, TurnResult
 from src.engine.runtime_session import (
     mark_session_inactive,
     remove_runtime_files,
-    runtime_engine_path,
     runtime_session_path,
-    save_runtime_session,
-    serialize_options,
 )
 from src.ui.layout import load_layout
 from src.ui.sections.evaluation import render_evaluation
 from src.ui.sections.sidebar import render_sidebar
-from src.ui.sections.chat import render_chat_history, render_chat_input
+from src.ui.sections.chat import process_action, render_chat_history, render_chat_input
 from src.ui.state_manager import (
     cleanup_session_state,
     initialize_state,
     is_runtime_session_active,
+    persist_runtime_session,
     restore_runtime_session,
+    runtime_save_dir,
 )
-from config import settings
-
-logger = logging.getLogger(__name__)
 
 _RUNTIME_CLEANUP_REGISTERED = False
 _RUNTIME_CLEANED = False
-_SAVE_META_EXCLUDE = {"runtime_session.json", "runtime_engine.json"}
 
 
 # ── Page config ──────────────────────────────────────────────────────────
@@ -71,52 +64,13 @@ if "archive_filename" not in st.session_state:
     st.session_state.archive_filename = ""
 
 
-def _runtime_save_dir() -> Path:
-    return Path(settings.KG_SAVE_DIR)
-
-
-def _persist_runtime_session() -> None:
-    engine: GameEngine | None = st.session_state.engine
-    if engine is None:
-        return
-
-    save_dir = _runtime_save_dir()
-    engine_file = runtime_engine_path(save_dir)
-    engine.save_game(str(engine_file))
-
-    payload = {
-        "version": 1,
-        "genre": engine.genre,
-        "history": st.session_state.history,
-        "consistency_history": st.session_state.consistency_history,
-        "kg_html": st.session_state.kg_html,
-        "options": serialize_options(st.session_state.options),
-        "nlu_debug": st.session_state.nlu_debug,
-        "chat_fold_mode": st.session_state.chat_fold_mode,
-        "last_elapsed": st.session_state.last_elapsed,
-        "intent_model_path": st.session_state.intent_model_path,
-        "kg_conflict_resolution": st.session_state.kg_conflict_resolution,
-        "kg_extraction_mode": st.session_state.kg_extraction_mode,
-        "kg_importance_mode": st.session_state.kg_importance_mode,
-        "kg_summary_mode": st.session_state.kg_summary_mode,
-        "eval_result": st.session_state.eval_result,
-        "eval_auto": st.session_state.eval_auto,
-        "eval_llm": st.session_state.eval_llm,
-        "eval_prev_auto": st.session_state.eval_prev_auto,
-        "eval_prev_llm": st.session_state.eval_prev_llm,
-        "eval_at": st.session_state.eval_at,
-        "engine_file": str(engine_file),
-    }
-    save_runtime_session(save_dir, payload)
-
-
 def _cleanup_runtime_files() -> None:
     global _RUNTIME_CLEANED
     if _RUNTIME_CLEANED:
         return
     try:
-        mark_session_inactive(_runtime_save_dir())
-        remove_runtime_files(_runtime_save_dir())
+        mark_session_inactive(runtime_save_dir())
+        remove_runtime_files(runtime_save_dir())
     finally:
         _RUNTIME_CLEANED = True
 
@@ -149,75 +103,14 @@ def _register_runtime_cleanup() -> None:
 
 _register_runtime_cleanup()
 # 默认不自动恢复存档，只有点击"加载存档"按钮时才恢复
-restore_runtime_session(_runtime_save_dir(), auto_restore=True)
+restore_runtime_session(runtime_save_dir(), auto_restore=True)
 
-_runtime_save_path = runtime_session_path(_runtime_save_dir())
+_runtime_save_path = runtime_session_path(runtime_save_dir())
 st.session_state.show_load_checkpoint_btn = (
     st.session_state.engine is None
     and _runtime_save_path.exists()
-    and not is_runtime_session_active(_runtime_save_dir())
+    and not is_runtime_session_active(runtime_save_dir())
 )
-
-
-# ── Helpers ──────────────────────────────────────────────────────────────
-
-def _process_action(action: str) -> None:
-    """Run a player action through the engine and update session state.
-    
-    处理玩家行动：将玩家输入传递给游戏引擎，更新会话状态。
-    包括：处理回合、更新聊天历史、更新知识图谱、跟踪一致性。
-    """
-    # 双重检查防止竞态条件
-    if st.session_state.get("processing", False):
-        return
-    engine: GameEngine | None = st.session_state.engine
-    if engine is None:
-        st.warning("Please start a new game before entering an action.")
-        return
-
-    # 使用原子操作设置 processing 状态
-    st.session_state.processing = True
-    start = time.time()
-    st.session_state.history.append({"role": "user", "content": action})
-    
-    try:
-        with st.spinner("Processing your action..."):
-            result: TurnResult = engine.process_turn(action)
-
-            assistant_msg = result.story_text
-            if result.conflicts:
-                assistant_msg += "\n\n*⚠ World-consistency notes:*\n" + "\n".join(
-                    f"- {c}" for c in result.conflicts
-                )
-            st.session_state.history.append({"role": "assistant", "content": assistant_msg})
-
-            st.session_state.kg_html = result.kg_html
-            st.session_state.options = result.options
-            if result.nlu_debug:
-                st.session_state.nlu_debug = result.nlu_debug
-
-            # Consistency tracking (1.0 = perfect, decreases with conflicts)
-            n_conflicts = len(result.conflicts)
-            score = 1.0 if n_conflicts == 0 else max(0.0, 1.0 - n_conflicts * 0.2)
-            st.session_state.consistency_history.append(score)
-
-        
-    except Exception as e:
-        logger.exception("Failed to process player action")
-        st.error(f"Action processing failed: {e}")
-        st.session_state.history.append(
-            {
-                "role": "assistant",
-                "content": "⚠️ Failed to process this action due to an internal error. Please try again.",
-            }
-        )
-    finally:
-        # 确保 elapsed 和 processing 状态正确更新
-        st.session_state.last_elapsed = time.time() - start
-        st.session_state.processing = False
-        _persist_runtime_session()
-
-    st.rerun()
 
 
 # ── Main area – Game controls ────────────────────────────────────────────
@@ -239,7 +132,7 @@ load_checkpoint_clicked = False
 if st.session_state.show_load_checkpoint_btn and st.session_state.engine is None:
     load_checkpoint_clicked = st.button("📦 Load Checkpoint", width="stretch")
     if load_checkpoint_clicked:
-        restore_runtime_session(_runtime_save_dir(), auto_restore=False)
+        restore_runtime_session(runtime_save_dir(), auto_restore=False)
         st.session_state.show_load_checkpoint_btn = st.session_state.engine is None
 
 if new_game_clicked:
@@ -280,7 +173,7 @@ if new_game_clicked:
             st.session_state.processing = False
             # 清理旧的 session state 数据
             cleanup_session_state()
-            _persist_runtime_session()
+            persist_runtime_session()
     except Exception as e:
         st.error(f"Failed to start game: {e}")
 
@@ -317,13 +210,12 @@ if st.session_state.options:
                 width="stretch",
                 disabled=_is_busy,
             ):
-                _process_action(opt.text)
+                process_action(opt.text)
             st.markdown("</div>", unsafe_allow_html=True)
 
 
 # ── Chat input ───────────────────────────────────────────────────────────
 
-st.session_state.process_action = _process_action
 render_chat_input()
 
 
