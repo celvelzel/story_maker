@@ -6,6 +6,7 @@ This directory contains technical design documents and architecture specificatio
 
 ### Core Architecture
 
+- [架构治理实施计划（中文）](architecture-governance-plan.zh.md) — Current dependency and state ownership maps, migration batches, decision log, and verification criteria.
 - **[entity-importance.md](entity-importance.md)** — Knowledge graph entity importance scoring for pruning. Supports three modes: `composite` (default), `incremental`, and `degree_only`.
 - **[nlg-local-model-finetuning.md](nlg-local-model-finetuning.md)** — Local LLM integration and fine-tuning deployment plan for the NLG module.
 - **[hybrid-nlg-architecture.md](hybrid-nlg-architecture.md)** — Hybrid NLG routing: task-based routing between local Qwen3 and Mimo Cloud API. Controlled by `NLG_MODE` config.
