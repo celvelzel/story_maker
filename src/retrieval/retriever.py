@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import math
-from typing import Any, Dict, Iterable, List, Optional, Tuple
+from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
 
 from .embeddings import HashEmbedding
 from .models import Chunk, DocumentStatus, LoreCitation, LoreContext, RetrievalResult
@@ -19,10 +19,12 @@ class InMemoryVectorStore:
     def delete_version(self, version_id: str) -> None:
         self._items = {chunk_id: item for chunk_id, item in self._items.items() if item[0].version_id != version_id}
 
-    def search(self, *, world_id: str, query_vector: List[float], limit: int) -> List[Tuple[Chunk, float]]:
+    def search(self, *, world_id: str, query_vector: List[float], limit: int, version_ids: Optional[Set[str]] = None) -> List[Tuple[Chunk, float]]:
         scored = []
         for chunk, vector in self._items.values():
             if chunk.world_id != world_id or chunk.status != DocumentStatus.ACTIVE:
+                continue
+            if version_ids is not None and chunk.version_id not in version_ids:
                 continue
             score = sum(a * b for a, b in zip(query_vector, vector))
             scored.append((chunk, score))
@@ -50,13 +52,20 @@ class LoreRetriever:
         if delete is not None:
             delete(version_id)
 
-    def search(self, query: str, *, world_id: str, top_k: int = 5, candidate_limit: int = 20) -> LoreContext:
+    def search(self, query: str, *, world_id: str, top_k: int = 5, candidate_limit: int = 20, version_ids: Optional[Set[str]] = None) -> LoreContext:
         query = query.strip()
         if not query or len(query) > 2_000:
             raise ValueError("query must contain 1-2000 characters")
         top_k = max(1, min(top_k, 20))
         candidate_limit = max(top_k, min(candidate_limit, 100))
-        raw = [(chunk, score) for chunk, score in self.store.search(world_id=world_id, query_vector=self.embedding.embed(query), limit=candidate_limit) if score >= self.min_score]
+        if version_ids is not None and not version_ids:
+            return LoreContext(query=query, results=[], citations=[], insufficient_evidence=True)
+        query_vector = self.embedding.embed(query)
+        if version_ids is None:
+            hits = self.store.search(world_id=world_id, query_vector=query_vector, limit=candidate_limit)
+        else:
+            hits = self.store.search(world_id=world_id, query_vector=query_vector, limit=candidate_limit, version_ids=version_ids)
+        raw = [(chunk, score) for chunk, score in hits if score >= self.min_score]
         candidates = raw[:candidate_limit]
         warnings = []
         if self.reranker is not None and candidates:

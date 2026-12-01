@@ -120,6 +120,46 @@ def test_api_lore_ingestion_and_search_are_world_scoped():
     assert client.get("/api/v1/worlds/world-b/lore/search", params={"q": "moon gate"}).json()["insufficient_evidence"]
 
 
+def test_a_failed_upload_is_not_searchable():
+    client = TestClient(create_app(retriever=LoreRetriever(InMemoryVectorStore(), HashEmbedding(16))))
+
+    failed = client.post(
+        "/api/v1/worlds/world-a/documents",
+        content=b"",
+        headers={"X-Document-Id": "rules", "X-Filename": "rules.md", "Content-Type": "text/markdown"},
+    )
+
+    assert failed.status_code == 422
+    assert failed.json()["code"] == "document_index_failed"
+    assert client.get("/api/v1/worlds/world-a/lore/search", params={"q": "moon gate"}).json()["insufficient_evidence"]
+
+
+def test_a_replaced_document_leaves_only_the_new_version_visible():
+    client = TestClient(create_app(retriever=LoreRetriever(InMemoryVectorStore(), HashEmbedding(16))))
+    headers = {"X-Document-Id": "rules", "Content-Type": "text/markdown"}
+    first = client.post("/api/v1/worlds/world-a/documents", content=b"# Old\nThe amber tower stands in the east.", headers={**headers, "X-Filename": "rules.md"})
+
+    second = client.post("/api/v1/worlds/world-a/documents", content=b"# New\nThe glass tower stands in the west.", headers={**headers, "X-Filename": "rules.md"})
+
+    citations = client.get("/api/v1/worlds/world-a/lore/search", params={"q": "amber tower"}).json()["citations"]
+    assert citations
+    assert all(citation["version_id"] == second.json()["version_id"] for citation in citations)
+    assert first.json()["version_id"] != second.json()["version_id"]
+
+
+def test_the_upload_response_reports_the_warnings_of_the_ingestion():
+    client = TestClient(create_app(retriever=LoreRetriever(InMemoryVectorStore(), HashEmbedding(16))))
+
+    uploaded = client.post(
+        "/api/v1/worlds/world-a/documents",
+        content=b"# Rules\nThe moon gate opens in winter.",
+        headers={"X-Document-Id": "rules", "X-Filename": "rules.md", "Content-Type": "text/markdown"},
+    )
+
+    assert uploaded.status_code == 201
+    assert uploaded.json()["warnings"] == []
+
+
 def test_api_validation_errors_use_stable_envelope():
     client = TestClient(create_app())
     response = client.post("/api/v1/sessions", json={"genre": ""}, headers={"X-Trace-Id": "trace-test"})

@@ -30,6 +30,7 @@ from src.persistence.models import Base
 from src.persistence.repositories import SqlAlchemyUnitOfWork, create_in_memory_uow_factory
 from src.retrieval.embeddings import HashEmbedding
 from src.retrieval.ingestion import LoreIngestionService
+from src.retrieval.publication import LoreSearchService, PublishedVersions
 from src.retrieval.qdrant_store import QdrantVectorStore
 from src.retrieval.retriever import LoreRetriever
 
@@ -135,8 +136,12 @@ def create_app(
     app.state.uow_factory = uow_factory
     app.state.runtime_factory = runtime_factory
     app.state.ingestion = LoreIngestionService(retriever, uow_factory) if retriever is not None else None
+    # Readers only see what the document table has published; the vector
+    # index is a projection of it.
+    lore_search = LoreSearchService(retriever, PublishedVersions(uow_factory)) if retriever is not None else None
+    app.state.lore_search = lore_search
 
-    sessions = SessionService(uow_factory=uow_factory, runtime_factory=runtime_factory, retriever=retriever)
+    sessions = SessionService(uow_factory=uow_factory, runtime_factory=runtime_factory, retriever=lore_search)
     confirmations = ConfirmationService(uow_factory=uow_factory)
 
     @app.exception_handler(ApplicationError)
@@ -181,7 +186,7 @@ def create_app(
         outcome = app.state.ingestion.ingest(world_id=world_id, document_id=document_id, filename=filename, content=await request.body(), media_type=media_type)
         if outcome.status.value == "failed":
             raise ApplicationError("document_index_failed", outcome.error or "Document indexing failed", trace_id=trace_id)
-        return {"version_id": outcome.version_id, "status": outcome.status.value, "chunk_count": outcome.chunk_count, "already_indexed": outcome.already_indexed}
+        return {"version_id": outcome.version_id, "status": outcome.status.value, "chunk_count": outcome.chunk_count, "already_indexed": outcome.already_indexed, "warnings": outcome.warnings}
 
     @app.get("/api/v1/worlds/{world_id}/documents")
     async def list_lore_documents(world_id: str):
@@ -191,12 +196,12 @@ def create_app(
     @app.get("/api/v1/worlds/{world_id}/lore/search")
     async def search_lore(world_id: str, request: Request):
         trace_id = _trace_id(request)
-        if retriever is None:
+        if app.state.lore_search is None:
             raise ApplicationError("retrieval_unavailable", "Lore retrieval is not configured", trace_id=trace_id)
         query = request.query_params.get("q", "")
         try:
             top_k = int(request.query_params.get("top_k", "5"))
-            context = retriever.search(query, world_id=world_id, top_k=top_k)
+            context = app.state.lore_search.search(query, world_id=world_id, top_k=top_k)
         except (TypeError, ValueError) as exc:
             raise ApplicationError("invalid_retrieval_query", str(exc), trace_id=trace_id)
         return context.model_dump(mode="json")
