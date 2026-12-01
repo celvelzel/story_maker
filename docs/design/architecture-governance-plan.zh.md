@@ -96,10 +96,10 @@ flowchart TD
 | T12 P1 | **已处理** 失败报告统一由 `src/utils/failures.py::safe_reason` 实现：日志、HTTP 与记录都只报种类、状态码和大小，不回显提示、上游正文或凭据。上传失败改为固定文案 + `trace_id`（细节留在记录和日志）；检索基础设施故障返回 `503 retrieval_failed`，不再表现为「没有证据」 | `tests/utils/test_failure_reporting.py` 6 例、`tests/api/test_api.py` 2 例、`tests/agent/test_tool_timeout.py` 2 例 |
 | T13 P1 | **已处理** 根目录与 `scripts/start/` 各有一对近似生产启动脚本；嵌套脚本从自身目录上移一级，实际落在 scripts 目录，后续按相对路径启动 app。已改为：根目录启动器是唯一主体，`scripts/start/` 下同名文件只转发参数与退出码；`start_streamlit.sh`、`start_inference_server.sh`、`start_llama_server.bat` 的根目录已修正，推理启动器指向真实存在的 `scripts/inference/local_inference_server.py`。8 个评测/数据脚本原先把根目录算成 `scripts/`，每一个都会以 `No module named 'src'` 结束，现改为从文件位置解析 | 文档与 README 引用的路径仍有效（转发器保留入口）。macOS/Linux 上未实机执行过，只验证了路径解析与转发 |
 | T14 P2 | **已见** theme.py 786 行、graph.py 810 行、game_engine.py 725 行；`lib/` 是第三方 JS/CSS，UI 还依赖 Streamlit 选择器。行数不能说明拆分后更易改动 | B7/B9 以具体修改点与兼容视图为触发器。只有反复改动的业务责任或重复视觉规则才提取 |
-| T15 P1 | **已见** `record_tool_call` 有协议与后端实现，未找到平台生产路径调用；架构 ADR 写有 ToolCall 持久化。运行事件、回合快照与审计表语义不完全相同 | B3 标记契约差距，确认审计粒度及可存字段后再接线。不能据“无调用”直接删除 |
+| T15 P1 | **已定位，仍待产品确认** 工具调用目前**没有任何持久化**：`src/agent/runtime.py` 产生 `ToolCall` 与 `ToolResult`，运行事件只记工具名、调用 id、成功与否和耗时（不含参数与结果）；`tool_calls` 表、`ToolCallRecord`、`UnitOfWork.record_tool_call` 协议和两个后端实现都在，但**生产路径无调用方，两个后端也没有测试**。`docs/design/agent-platform-architecture.md` 承诺确认事务要写入 ToolCall 结果，`docs/design/application-use-cases.md` 已把它记为待接线 | 接线要先定两件事，都会改变数据库内容：存哪些字段（`arguments` 含玩家输入，`result` 可能含世界状态）以及保留周期——这正是 D05。幂等键取值也要与 B4 的会话级幂等对齐。定下来之后再接线，并给两个后端补同一组契约测试 |
 | T16 P2 | **部分处理** 评测脚本复用 `full_evaluation`，同时编排各自实验；`test_quality_regression.py` 有 expected-as-predicted 算法自检；训练脚本、历史报告有各自输入格式。B9 修复了可运行性（根目录解析）与 Windows 控制台编码崩溃（`src/utils/console.py::use_safe_console`）；B10 把两个脚本逐字相同的统计与格式化收进 `src/evaluation/benchmark.py` | 各自的实验编排与报告结构仍然不同，合并需要相同 fixture 与一致的输出 schema，属于会改变评测口径的改动，需要与真实模型证据一起做 |
 | T17 P1 | **已处理** 架构规范此前只存在于文档：`apps/api/main.py` 直接 `from qdrant_client import QdrantClient` 并自建集合（框架渗进边界）、`_ALL_TYPED_WORDS` / `_normalize_type` 等私有名被跨包使用、`src/` 下新开目录不受任何约束 | B9 把规范写成机器可执行的契约：`tests/architecture/architecture_contract.py` 存唯一权威，`tests/architecture/test_architecture_rules.py` 八条门禁逐条检查，CI `unit` 作业每次运行。见 [架构门禁与启动入口 ADR](architecture-gates-and-launcher.md) |
-| T18 P1 | **已处理** 逐字相同的实现散在多处：`intent_classifier.py` 与 `sentiment_analyzer.py` 各持一份模型防御函数；两个评测脚本各持一份统计与格式化；四个测试文件对同一契约重复了同一批用例 | B10 收进 `src/nlu/model_runtime.py::TransformerModelMixin` 与 `src/evaluation/benchmark.py`，重复用例每条只留一个归属文件。判定用 AST 比对函数体，不靠行数 |
+| T18 P1 | **已处理** 逐字相同的实现散在多处：`intent_classifier.py` 与 `sentiment_analyzer.py` 各持一份模型防御函数；两个评测脚本各持一份统计与格式化；四个测试文件对同一契约重复了同一批用例。另有一个无调用方的平行实现：`src/evaluation/consistency_eval.py::evaluate_consistency` 自己重跑冲突检测器算一致性率，与 `metrics.consistency_rate`（由 `engine.turn_conflict_counts` 喂入）公式相同 | B10 收进 `src/nlu/model_runtime.py::TransformerModelMixin` 与 `src/evaluation/benchmark.py`，重复用例每条只留一个归属文件，`consistency_eval.py` 删除。判定用 AST 比对函数体，不靠行数；新增第 9 条门禁防止重复实现回流 |
 
 ## 5. 分批实施与验收
 
@@ -178,6 +178,7 @@ flowchart TD
 - **NLU 模型防御。** `intent_classifier.py` 与 `sentiment_analyzer.py` 各自持有一份相同的版本告警、状态重置和输入过滤。收进 `src/nlu/model_runtime.py::TransformerModelMixin`，两个类继承它。兼容性说明中"新 NLU 模块必须继承或实现 `_filter_model_inputs` 模式"因此有了具体可继承的对象。
 - **评测统计。** `run_eval_benchmark.py` 与 `run_kg_on_off_benchmark.py` 各自持有一份相同的百分位、延迟统计、默认指标、指标名清单和数字格式化。收进 `src/evaluation/benchmark.py`；两个脚本各自的实验编排、报告结构和参数保持原样。
 - **重复用例。** 四个测试文件对同一契约的用例逐字重复（KG 基础契约、抽取器基础契约、共指解析基础契约、NLU 生命周期）。每条契约保留一个归属文件，其余删除；同一文件内被删用例所属的类按剩余职责改名。
+- **平行实现。** `src/evaluation/consistency_eval.py::evaluate_consistency` 自己重跑冲突检测器算一致性率，与 `metrics.consistency_rate`（由 `engine.turn_conflict_counts` 喂入）公式相同，全库无调用方。删除该模块，同步更新引用它的三处文档。
 - **验收。** 逐字相同的判定用 AST 比对；删除后既有测试与脚本 `--help` 必须仍然通过；被删除的用例在归属文件里仍然存在。
 
 ## 6. 验证矩阵与机器约束
@@ -228,7 +229,7 @@ python -m pytest tests/retrieval/test_ingestion.py tests/persistence/test_reposi
 | D02 恢复文件、世界快照与资料索引各有所有者 | 沿用既有契约，拟补齐实现 | 三类数据寿命、兼容面和副作用不同。B1/B4/B5 分别验收 |
 | D03 优先就地合并重复实现 | 建议采纳 | 摘要和 UI 快照都有两处真实消费者；API 的事务用例才值得独立接口。新增目录需要能指出它隐藏的复杂度 |
 | D04 身份与多租户 | 待产品确认 | 当前工具权限和路径作用域可见，HTTP 未见完整身份验证。确认面向本机演示还是多用户部署，以及 session/user/world 授权关系；在此之前可做现有工具策略回归 |
-| D05 并发回合与审计 | 待产品/契约确认 | 同 key 不同请求体、进行中副本、失败重试、确认后重放语义、工具调用应保存的字段与保留周期。先交付快照/状态对照和无副作用的契约实验 |
+| D05 并发回合与审计 | 待产品/契约确认 | 同 key 不同请求体、进行中副本、失败重试、确认后重放语义、工具调用应保存的字段与保留周期。先交付快照/状态对照和无副作用的契约实验。已定位的事实：工具调用今天完全没有落库，落库需要的表、端口和两个后端都已经在位，缺的是接线与产品决定（见 T15） |
 | D06 部署及迁移 | 待运维确认 | 活跃数据库由 Alembic 还是 create_all 创建；现存全局唯一约束、历史 Qdrant ID 及可接受的重建窗口。先用副本和临时集合验证。B5 已证明旧 point_id 在真实服务上无法写入（无历史数据），因此 ID 变更无迁移成本；仍待确认的是 qdrant 客户端 1.20 与服务端 1.12.5 的版本配对，以及服务端是否升级 |
 | D07 模型路由与就绪状态 | 待产品确认 | 文档中的 hybrid 路由、当前单例实际调用、配置错误时降级和 readiness 对外语义可能不一致。切换提供方、花费或改变状态码前先确认 |
 | D08 会话与文档发布范围 | 待产品确认 | 本机恢复文件是固定文件名，多用户文件隔离及新存档协议需要数据迁移决策。并发上传不同版本时按开始、提交或显式版本排序也需确定。其他独立批次继续 |
@@ -249,7 +250,7 @@ python -m pytest tests/retrieval/test_ingestion.py tests/persistence/test_reposi
 | B7 引擎与界面边界 | 已完成：图查询与渲染归图所有；侧栏只调用引擎公开方法；读档先恢复策略再建解决器，修好「存档里的冲突解决策略从未生效」 | `tests/engine/test_engine_save_load.py` 5 例；legacy 门禁 308 passed；[引擎、图谱与界面边界 ADR](engine-graph-ui-boundaries.md) |
 | B8 模型、配置与失败面 | 已完成：两个入口的配置表入册；失败报告统一由 `safe_reason` 实现，不回显提示与上游正文；空模型名退回默认；检索故障不再伪装成「没有证据」；超时工具的结果不会提交状态 | `tests/utils/test_failure_reporting.py` 6 例 + API 2 例 + `tests/agent/test_tool_timeout.py` 2 例；[模型、配置与失败面契约 ADR](model-and-configuration-contract.md) |
 | B9 启动脚本、工具链与门禁 | 已完成：生产启动器收敛到根目录唯一主体，`scripts/start/` 改为转发；5 个启动脚本与 8 个评测/数据脚本的项目根目录解析修正；评测脚本在 Windows GBK 控制台不再因 UnicodeEncodeError 中断；架构规范写成机器可执行的契约并接入 CI | 架构门禁 8 passed；反证实验注入 6 类违规（框架越界、新包、循环依赖、越级依赖、禁止依赖、游离模块）全部被门禁拦下；全量离线 421 passed / 12 skipped；真实后端平台门禁 142 passed；6 个 CLI 均可启动，`run_llm_judge.py` 与 `simple_model_eval.py` 在无网络下以 API 连接错误结束而非导入错误；[架构门禁与启动入口 ADR](architecture-gates-and-launcher.md) |
-| B10 收口同一语义的多份实现 | 已完成：NLU 两个模型加载器的模型防御收进 `src/nlu/model_runtime.py::TransformerModelMixin`；两个评测脚本逐字相同的统计与格式化收进 `src/evaluation/benchmark.py`；4 个测试文件对同一契约的重复用例各留一个归属文件；新增第 9 条门禁禁止同一语义存在两份实现 | AST 比对函数体，生产代码中跨模块重复函数体为 0；门禁 9 passed，反证实验注入一份逐字相同的函数体后第 9 条门禁报错；全量离线 408 passed / 12 skipped（较 B9 少 13 条重复用例，契约覆盖不变） |
+| B10 收口同一语义的多份实现 | 已完成：NLU 两个模型加载器的模型防御收进 `src/nlu/model_runtime.py::TransformerModelMixin`；两个评测脚本逐字相同的统计与格式化收进 `src/evaluation/benchmark.py`；4 个测试文件对同一契约的重复用例各留一个归属文件；无调用方的平行实现 `consistency_eval.py` 已删除；新增第 9 条门禁禁止同一语义存在两份实现 | AST 比对函数体，生产代码中跨模块重复函数体为 0；门禁 9 passed，反证实验注入一份逐字相同的函数体后第 9 条门禁报错；全量离线 408 passed / 12 skipped（较 B9 少 13 条重复用例，契约覆盖不变） |
 | 预算与停止条件 | 本次预算边界为计划交付；未来实施预算尚未指定 | 每批后记已用时间及环境成本；预算耗尽时标明可恢复的下一步 |
 
 每轮更新本表和任务池。结项需同时满足：高价值条目已有唯一责任人和实现，废弃调用已迁移，兼容入口有消费者证据；全量扫描无新增未批准导入环；关键规则受可运行门禁约束；真实服务、旧数据和用户入口的验收结果可追溯。外部决定或测试环境仍缺时，对应项保留“待确认/未验”，可以结清其他已验证批次。连续复查只剩缺乏真实收益的拆分时，记录停止原因，不为行数指标继续改动。
