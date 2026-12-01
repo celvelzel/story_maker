@@ -40,3 +40,36 @@ jobs:
           python-version: "3.11"
       - run: pip install -r requirements-api.txt
       - run: alembic upgrade head
+
+  postgres:
+    name: platform contract on postgres
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: storyweaver
+          POSTGRES_PASSWORD: storyweaver
+          POSTGRES_DB: storyweaver_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install -r requirements-api.txt
+      - name: apply the migrations on a clean database
+        run: alembic upgrade head
+        env:
+          DATABASE_URL: postgresql+psycopg://storyweaver:storyweaver@localhost:5432/storyweaver_test
+      - name: run the storage contract
+        run: python -m pytest tests/application tests/persistence -q
+        env:
+          TEST_DATABASE_URL: postgresql+psycopg://storyweaver:storyweaver@localhost:5432/storyweaver_test

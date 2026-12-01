@@ -4,3 +4,46 @@ Collection guards live next to the tests they protect: optional dependencies are
 skipped inside the test module itself, so an absent package can never abort the
 whole collection.
 """
+
+import pytest
+
+
+@pytest.fixture
+def postgres_url() -> str:
+    """The URL of a disposable PostgreSQL database for cross-backend tests."""
+    import os
+
+    url = os.getenv("TEST_DATABASE_URL", "").strip()
+    if not url:
+        pytest.skip("TEST_DATABASE_URL is not set; skipping the PostgreSQL contract")
+    return url
+
+
+@pytest.fixture
+def postgres_database(postgres_url):
+    """Return an engine on an empty PostgreSQL database and a reset helper.
+
+    The database is disposable: every test that uses it starts from the
+    tables of the current ORM, and nothing outside this database is touched.
+    """
+    from sqlalchemy import text
+
+    from src.persistence.db import create_database_engine
+    from src.persistence.models import Base
+
+    engine = create_database_engine(postgres_url)
+
+    def _reset() -> None:
+        with engine.begin() as conn:
+            conn.execute(
+                text(
+                    "DROP TABLE IF EXISTS agent_runs, tool_calls, world_states, "
+                    "confirmations, documents, messages, sessions CASCADE"
+                )
+            )
+            conn.execute(text("DROP TABLE IF EXISTS alembic_version CASCADE"))
+        Base.metadata.create_all(engine)
+
+    _reset()
+    yield engine
+    engine.dispose()
