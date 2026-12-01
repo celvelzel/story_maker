@@ -6,6 +6,7 @@ on:
 
 jobs:
   unit:
+    name: platform offline gate
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -15,6 +16,18 @@ jobs:
           python-version: "3.11"
       - run: pip install -r requirements-api.txt
       - run: python -m pytest tests/agent tests/retrieval tests/api tests/persistence -q
+
+  legacy:
+    name: legacy offline gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install -r requirements-api.txt
+      - run: python -m pytest tests/engine tests/evaluation tests/integration tests/kg tests/nlg tests/nlu tests/performance tests/utils tests/test_start_game.py -m "not model and not network and not ui" -q
 
   migration:
     runs-on: ubuntu-latest

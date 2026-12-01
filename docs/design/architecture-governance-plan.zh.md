@@ -228,7 +228,7 @@ python -m pytest tests/retrieval/test_ingestion.py tests/persistence/test_reposi
 | 记录项 | 当前状态 | 实施后填写 |
 |---|---|---|
 | 计划与静态地图 | 完成，基于 `6dd7eb0`；已核对历史和关键调用方 | 实施开始时记下与此提交的差异 |
-| B0 行为基线 | 待执行 | 环境、测试清单、结果、样本来源、未覆盖原因 |
+| B0 行为基线 | 已完成，见 [基线报告](../reports/architecture-governance-baseline-2026-12-01.md)；轻量环境 326 passed / 2 skipped，平台 32 passed，迁移到 head | B1 起每批追加"最近门禁"结果 |
 | B1–B3 UI、摘要、API 用例 | 待执行 | 每个子批的 commit、迁移/删除列表、契约测试、复审记录 |
 | B4–B6 后端一致性、资料发布、工具契约 | 待执行，涉及 D04–D08 的部分独立挂起 | 失败注入、重启、并发和真实服务证据，待确认项负责人 |
 | B7–B9 引擎、配置、工具链 | 待执行 | 行为差异、剩余兼容层的真实消费者、自动门禁 |

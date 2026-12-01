@@ -227,9 +227,23 @@ def evaluate_quality_gates(
     }
 
 
-def run(mode: str, against: str | None = None, out: Path | None = None) -> Dict[str, Any]:
+def run(
+    mode: str,
+    against: str | None = None,
+    out: Path | None = None,
+    report_dir: Path | None = None,
+) -> Dict[str, Any]:
+    """Run a quality report and write it into ``report_dir``.
+
+    ``report_dir`` keeps test runs from writing into the tracked report
+    directory, while the default stays the repository location used by the CLI.
+    """
     cases = load_benchmark_cases()
     current = compute_quality_metrics(cases)
+
+    target_dir = Path(report_dir) if report_dir is not None else REPORT_DIR
+    baseline_path = target_dir / BASELINE_REPORT_PATH.name
+    latest_path = target_dir / LATEST_REPORT_PATH.name
 
     now = datetime.now(timezone.utc).isoformat()
     report: Dict[str, Any] = {
@@ -240,20 +254,20 @@ def run(mode: str, against: str | None = None, out: Path | None = None) -> Dict[
     }
 
     if mode == "baseline":
-        _write_report(BASELINE_REPORT_PATH, report)
-        _write_report(out or LATEST_REPORT_PATH, report)
+        _write_report(baseline_path, report)
+        _write_report(out or latest_path, report)
         return report
 
     if mode == "compare":
         if against is None:
             raise ValueError("--against is required in compare mode")
-        baseline_path = BASELINE_REPORT_PATH if against == "baseline" else Path(against)
-        baseline = _load_report(baseline_path)
+        baseline_file = baseline_path if against == "baseline" else Path(against)
+        baseline = _load_report(baseline_file)
         baseline_metrics = baseline.get("metrics", {})
         delta = _build_delta(current, baseline_metrics)
 
         previous_gate_pass = False
-        prior_report_path = out or LATEST_REPORT_PATH
+        prior_report_path = out or latest_path
         if prior_report_path.exists():
             try:
                 prior_report = _load_report(prior_report_path)
@@ -271,11 +285,11 @@ def run(mode: str, against: str | None = None, out: Path | None = None) -> Dict[
             previous_gate_pass=previous_gate_pass,
         )
 
-        report["against"] = str(baseline_path)
+        report["against"] = str(baseline_file)
         report["baseline_metrics"] = baseline_metrics
         report["delta"] = delta
         report["gate_summary"] = gate_summary
-        _write_report(out or LATEST_REPORT_PATH, report)
+        _write_report(out or latest_path, report)
         return report
 
     raise ValueError(f"Unsupported mode: {mode}")
