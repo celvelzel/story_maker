@@ -1,129 +1,109 @@
-# StoryWeaver：可控 Agent 运行时的交互式文本冒险引擎
-
-> 最后更新：2026-09-19
+# StoryWeaver
 
 **[English](README.md) | [中文](README_zh.md)**
 
-StoryWeaver 保留原有的 Streamlit + NLU/NLG + NetworkX 知识图谱体验，并新增可控、可观测的单 Agent 平台。“多 Agent”仅描述开发计划中的任务编排，不代表产品运行时会引入多 Agent 业务系统。
+StoryWeaver 是面向本机单人使用的交互式文本冒险项目。用 **Streamlit** 可以直接玩故事，用 **FastAPI** 可以体验独立的单 Agent 运行时并查看每次运行的记录。
 
-## 当前升级内容
+## 用 Streamlit 玩故事
 
-- 有限 Agent 循环：默认四步模型预算、实际工具调用预算、总时限/模型时限/工具时限、串行调用、安全错误、明确终止原因和结构化运行事件。
-- 可注入的 OpenAI-compatible 模型适配器，以及完全离线的 `FakeAgentModel`。
-- Tool Registry：稳定 JSON Schema、Pydantic 参数校验、固定权限/重试/超时策略、读写隔离和写前确认。
-- `WorldStateGateway`：对旧 NetworkX 图谱提供有界查询、期望版本校验、复制后提交和失败回滚。
-- Repository/UoW：内存和 SQLAlchemy 实现覆盖会话、消息、Run、工具调用、世界快照、确认和文档版本；幂等请求与确认状态可跨进程恢复。
-- RAG 摄取与检索：确定性解析/切片、`pending → indexing → active/failed/superseded` 版本状态、checksum/config 幂等、world/active 隔离、来源引用、Prompt Injection 拦截和可选确定性 reranker。
-- FastAPI：会话、turn、trace、SSE、确认、health/readiness、Lore 文档摄取/列表和按世界检索接口。
-- Alembic 迁移至 `0003_document_media_type`，轻量 API 镜像、PostgreSQL/Qdrant Compose 和不下载模型的 CI 检查。
+选择题材并开始新游戏后，可以点击分支选项，也可以自由输入行动。游戏引擎会理解行动、生成后续剧情，并用 NetworkX 知识图谱记录故事世界里的实体和关系。侧栏支持查看图谱和读取本地存档。界面还提供自动评估指标，可选用模型对故事评分。
 
-旧 `GameEngine.process_turn()` 与 Streamlit 路径仍可使用。本轮不包含大模型默认打包、OCR/网页抓取、Redis、多 Agent 业务编排、生产 SLA 或未经实测的简历指标。
+在仓库根目录将[环境变量模板](config/.env.example)复制为 `.env`，填入云端模型凭据。模板使用小米 MiMo。接入其他 OpenAI 兼容服务时，把 `MIMO_API_KEY`、`MIMO_BASE_URL` 和 `MIMO_MODEL` 设置为该服务的值。当前游戏主流程使用云端客户端生成内容，`NLG_MODE` 不会切换这条流程。变量优先级见[模型配置说明](docs/design/model-and-configuration-contract.md)。
 
-## 快速开始
+**Windows（PowerShell）**
 
-### 原有 Streamlit 路径
-
-```bash
+```powershell
 python -m venv .venv
-# Windows
-.venv\Scripts\python -m pip install -r requirements.txt
-.venv\Scripts\python app.py
-# macOS/Linux：使用 scripts/start/start_project_prod.sh
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe -m streamlit run app.py --server.address 127.0.0.1 --server.port 7860
 ```
 
-### 轻量 API 离线启动
+**macOS / Linux**
+
+```bash
+python3 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
+.venv/bin/python -m streamlit run app.py --server.address 127.0.0.1 --server.port 7860
+```
+
+访问 [http://127.0.0.1:7860](http://127.0.0.1:7860)。Streamlit 默认将游戏存档保存在 `saves/`。启动脚本和平台说明见 [Windows 指南](docs/guides/deployment-windows.md)和 [macOS 指南](docs/guides/deployment-macos.md)。
+
+## 体验 FastAPI 演示
+
+使用安装了轻量依赖的 Python 环境。CI 使用 Python 3.11。要运行离线演示，请让启动 API 的终端保持 `OPENAI_API_KEY`、`DATABASE_URL` 和 `QDRANT_URL` 未设置。
 
 ```bash
 python -m pip install -r requirements-api.txt
-python -m uvicorn apps.api.main:app --reload --port 8000
-```
-
-不设置 `DATABASE_URL` 时，API 使用内存 Repository 和安全的本地 Demo Model。接入真实部署时注入 `OpenAICompatibleModel`、SQLAlchemy UoW 和 retriever。
-
-常用接口：
-
-- `GET /health/live`、`GET /health/ready`
-- `POST /api/v1/sessions`
-- `POST /api/v1/sessions/{session_id}/turns`，可带 `Idempotency-Key`
-- `GET /api/v1/runs/{run_id}/events`、`/trace`
-- `POST /api/v1/confirmations/{confirmation_id}/approve` 或 `/reject`
-- `POST /api/v1/worlds/{world_id}/documents`，需要 `X-Document-Id` 与 `X-Filename`
-- `GET /api/v1/worlds/{world_id}/documents`、`/lore/search?q=...`
-
-### 持久化 API
-
-设置 `DATABASE_URL` 后先运行迁移，再启动 API：
-
-```bash
-$env:DATABASE_URL = "sqlite:///./storyweaver.db"  # PowerShell 示例
-alembic upgrade head
 python -m uvicorn apps.api.main:app --port 8000
 ```
 
-外部模型/向量调用不会持有数据库事务。世界写入在确认批准时校验 proposal hash 和 expected world version，并且只执行一次。
+打开 [Swagger UI](http://127.0.0.1:8000/docs)，用 `POST /api/v1/sessions` 和请求体 `{"genre":"fantasy"}` 创建会话，再通过 `POST /api/v1/sessions/{session_id}/turns` 提交 `{"message":"Explore the ruins"}`。用返回的 `run_id` 查询运行追踪或事件。演示模型会回显行动，内存中的会话数据会随 API 进程退出而清除。
 
-### Docker Compose
+| 配置 | 作用 |
+| --- | --- |
+| `OPENAI_API_KEY`，可选 `OPENAI_BASE_URL` 和 `OPENAI_MODEL` | 启用 OpenAI 兼容模型，默认模型名是 `gpt-4o-mini`。 |
+| `DATABASE_URL` | 在 SQLite 或 PostgreSQL 中保存会话、回合、世界快照、确认记录和资料版本。 |
+| `QDRANT_URL`，可选 `QDRANT_COLLECTION` | 启用资料导入和检索。系统用内置的确定性哈希算法生成向量，再存入 Qdrant。默认集合为 `storyweaver_lore`。 |
+
+FastAPI 从进程环境变量读取这些配置。Streamlit 从环境变量和仓库根目录的 `.env` 读取设置。
+
+### 将 API 数据保存到本地
+
+在仓库根目录、已安装 `requirements-api.txt` 的环境中执行以下命令，即可初始化一个 SQLite 数据库。在 macOS 或 Linux 下，第一行改用 `export DATABASE_URL="sqlite:///./storyweaver.db"`。使用 PostgreSQL 时，将数据库地址换成对应的 `postgresql+psycopg://…`。
+
+```powershell
+$env:DATABASE_URL = "sqlite:///./storyweaver.db"
+python -m alembic upgrade head
+python -m uvicorn apps.api.main:app --port 8000
+```
+
+当前最新的迁移版本是 `0006_sqlite_session_keys`。如需升级已有数据库，请先查阅[持久化结构契约](docs/design/persistence-schema-contract.md)。
+
+### 用 Docker Compose 启动 API
 
 ```bash
 docker compose up --build
 ```
 
-Compose 启动 PostgreSQL、Qdrant、Alembic migration job 和 API；数据库、向量数据使用命名卷，API 默认绑定 `127.0.0.1:8000`。密钥通过环境变量提供，不要提交到仓库。
+Compose 会启动 PostgreSQL、Qdrant、一次性的 Alembic 迁移任务，以及监听 `127.0.0.1:8000` 的 API。数据库和向量索引保存在命名卷中。可提供 `OPENAI_API_KEY`、`OPENAI_BASE_URL` 和 `OPENAI_MODEL` 来配置模型。
 
-## 架构边界
+### 常用 API
 
-```text
-FastAPI / SSE
-      |
-Agent Runtime ---- Tool Registry ---- WorldStateGateway ---- legacy KnowledgeGraph
-      |                    |
-  Model adapter       RAG tools ---- Retriever ---- InMemory or Qdrant
-      |
-Persistence ports ---- SQLAlchemy models / Alembic
-```
+| 用途 | 接口 |
+| --- | --- |
+| 健康与配置状态 | `GET /health/live`、`GET /health/ready`。后者报告选用的数据库后端和检索配置。 |
+| 会话与回合 | `POST /api/v1/sessions`、`GET /api/v1/sessions/{session_id}`、`POST /api/v1/sessions/{session_id}/turns`。回合保存后，在同一会话内用相同的 `Idempotency-Key` 重复提交会返回已保存的结果。使用同一个键并发提交时，可能返回 `409 idempotency_conflict`。 |
+| 运行诊断 | `GET /api/v1/runs/{run_id}/trace`、`GET /api/v1/runs/{run_id}/events`。事件接口通过 SSE（服务端发送事件）返回已记录的事件。 |
+| 世界变更确认 | `POST /api/v1/confirmations/{confirmation_id}/approve` 或 `/reject`。 |
+| 世界设定资料 | `POST /api/v1/worlds/{world_id}/documents`、`GET /api/v1/worlds/{world_id}/documents`、`GET /api/v1/worlds/{world_id}/lore/search?q=...`。上传时直接发送 `text/plain` 或 `text/markdown` 正文，并提供 `X-Document-Id` 和 `X-Filename`。未配置检索时，上传和搜索返回 `503 retrieval_unavailable`。 |
 
-KG 回答“当前故事中现在发生了什么”，RAG 回答“静态世界设定依据是什么”。RAG 结果不能直接修改 KG；写操作必须经过 allowlist、proposal hash、版本校验和用户确认。
+为 API 会话上传设定资料时，将会话 ID 用作世界 ID。请求和事件细节见 [HTTP、SSE 与运行追踪契约](docs/api/platform-contract.md)。
 
-## 测试与迁移
+## 项目结构
+
+- **Streamlit 与游戏引擎**。入口为 `app.py`，界面和游戏逻辑位于 `src/ui/`、`src/engine/`、`src/nlu/` 和 `src/nlg/`。
+- **FastAPI 与应用服务**。`apps/api/` 和 `src/application/` 处理会话、回合和确认。`src/agent/` 限制运行步数、工具调用次数和耗时。写入世界状态前，需要用户确认，并校验提案摘要和当前世界版本。
+- **世界状态与设定资料**。知识图谱记录当前故事的世界状态。检索增强生成（RAG）按世界查找已发布的设定资料并返回来源引用。`src/retrieval/` 负责索引，已发布的资料版本决定哪些内容可被检索。
+- **API 持久化**。代码位于 `src/persistence/` 和 `alembic/`。运行记录、回合消息、待确认提案和工具调用尝试会在同一个事务中保存。
+
+## 测试与评估
+
+安装 `requirements-api.txt` 后，可以运行离线平台测试和架构检查：
 
 ```bash
-# 离线平台门禁
-python -m pytest tests/agent tests/retrieval tests/api tests/persistence -q
-
-# 全仓库回归
-python -m pytest -q
-
-# 数据库迁移 smoke test
-alembic upgrade head
+python -m pytest tests/architecture -q
+python -m pytest tests/agent tests/application tests/retrieval tests/api tests/persistence -q
 ```
 
-核心平台测试使用 fake model/embedding/repository，不访问网络或下载模型。全量测试还覆盖保留的 NLU/NLG/知识图谱路径；其自动生成的评估时间戳不作为发布证据。
+如需运行游戏侧的离线检查，在轻量依赖的基础上安装 Streamlit，再执行：
 
-## 目录结构
-
-```text
-story_maker/
-├── apps/api/                  # FastAPI 路由和公开 schema
-├── src/agent/                 # 契约、模型适配器、Registry、Runtime、工具
-├── src/engine/                # 旧引擎和 WorldStateGateway
-├── src/persistence/           # ports、SQLAlchemy 模型、Repository、DB 工厂
-├── src/retrieval/             # parser、chunker、embedding、ingestion、检索和安全
-├── alembic/                   # 迁移环境和 revision
-├── tests/agent/               # Agent 离线契约/runtime 场景
-├── tests/retrieval/           # RAG、摄取、reranker、安全测试
-├── tests/api/                 # FastAPI/SSE/确认/RAG 测试
-├── tests/persistence/         # 内存和 SQLite Repository 测试
-├── Dockerfile
-├── docker-compose.yml
-├── requirements-api.txt       # 轻量 API/runtime 依赖
-└── requirements.txt           # 原有 NLU/Streamlit/ML 环境
+```bash
+python -m pytest tests/engine tests/kg tests/test_start_game.py tests/test_state_manager.py tests/test_rerun.py -m "not model and not network" -q
 ```
 
-## 升级设计文档
+CI 也会用独立服务验证 PostgreSQL 和 Qdrant。完整命令和环境变量见 [CI 工作流](.github/workflows/ci.yml)，评测基准见[评测指南](tests/evaluation/README.md)。
 
+- [文档索引](docs/README.md)
 - [Agent 平台架构](docs/design/agent-platform-architecture.md)
-- [RAG 架构与 payload 契约](docs/design/rag-architecture.md)
-- [HTTP/SSE/trace 契约](docs/api/platform-contract.md)
-- [升级前基线](docs/reports/storyweaver-upgrade-baseline-2026-09-19.md)
-
-项目不宣称未经可复现实验支持的吞吐或质量数字。后续 Agent/RAG 评测应保留逐条原始结果、模型版本、配置 fingerprint、commit 和延迟口径。
+- [设定资料发布与检索契约](docs/design/lore-publication-contract.md)
+- [架构治理与决策记录](docs/design/architecture-governance-plan.zh.md)

@@ -1,129 +1,109 @@
-# StoryWeaver: bounded Agent runtime for interactive fiction
-
-> Last updated: 2026-09-19
+# StoryWeaver
 
 **[English](README.md) | [中文](README_zh.md)**
 
-StoryWeaver is an interactive text-adventure engine that keeps the existing Streamlit NLU/NLG/NetworkX experience and adds a bounded, observable single-Agent platform. The product is intentionally single-Agent; “multi-agent” in the development plan describes task coordination, not the runtime architecture.
+StoryWeaver is an interactive text adventure for local, single-player use. Open **Streamlit** to play a story, or use **FastAPI** to exercise the separate single-agent runtime and inspect its decisions.
 
-## Current upgrade scope
+## Play in Streamlit
 
-- Finite Agent loop with a four-step default model budget, an actual tool-call budget, total/model/tool timeouts, sequential execution, safe errors, explicit termination reasons, and structured run events.
-- Injectable OpenAI-compatible model adapter and deterministic `FakeAgentModel` for offline tests.
-- Tool Registry with stable JSON Schema, Pydantic validation, fixed permissions, retry policy, timeouts, read/write separation, and confirmation-gated world writes.
-- Transactional `WorldStateGateway` for the legacy NetworkX graph: bounded reads, expected-version checks, copy-then-commit writes, and rollback on failed batches.
-- Repository/UoW ports with in-memory and SQLAlchemy adapters for sessions, messages, runs, tool calls, world snapshots, confirmations, and document versions. Turn idempotency and confirmation state survive process restarts.
-- RAG ingestion with deterministic parsing/chunking, version states (`pending → indexing → active/failed/superseded`), checksum/config idempotency, world/active filtering, provenance citations, prompt-injection blocking, and optional deterministic reranking.
-- FastAPI endpoints for sessions, turns, traces, SSE events, confirmations, health/readiness, lore document ingestion/listing, and world-scoped lore search.
-- Alembic migrations through `0003_document_media_type`, a lightweight API image, PostgreSQL/Qdrant Compose services, and model-free CI checks.
+Choose a genre, start a new game, then select a branch or type your own action. The game engine interprets actions, generates the next scene and updates a NetworkX knowledge graph of the story world. The sidebar lets you inspect the graph and load local saves. The game also includes an evaluation dashboard with automatic metrics and optional model-based evaluation.
 
-The legacy `GameEngine.process_turn()` and Streamlit path remain available. Large local models, OCR/web crawling, Redis, Multi-Agent business orchestration, production SLA claims, and unmeasured résumé metrics remain outside this upgrade.
+From the repository root, copy [the environment template](config/.env.example) to `.env` and fill in the cloud model credentials. The template uses Xiaomi MiMo. To use a different OpenAI-compatible provider, set `MIMO_API_KEY`, `MIMO_BASE_URL` and `MIMO_MODEL` to that provider's values. The current game workflow uses the cloud client for generation. `NLG_MODE` does not switch that workflow. See the [model configuration contract](docs/design/model-and-configuration-contract.md) for variable precedence.
 
-## Quick start
+**Windows (PowerShell)**
 
-### Existing Streamlit experience
-
-```bash
+```powershell
 python -m venv .venv
-# Windows
-.venv\Scripts\python -m pip install -r requirements.txt
-.venv\Scripts\python app.py
-# macOS/Linux: use scripts/start/start_project_prod.sh
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe -m streamlit run app.py --server.address 127.0.0.1 --server.port 7860
 ```
 
-### Lightweight API in offline mode
+**macOS / Linux**
+
+```bash
+python3 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
+.venv/bin/python -m streamlit run app.py --server.address 127.0.0.1 --server.port 7860
+```
+
+Open [http://127.0.0.1:7860](http://127.0.0.1:7860). Streamlit stores game saves in `saves/` by default. The launcher scripts and platform-specific notes are in the [Windows guide](docs/guides/deployment-windows.md) and [macOS guide](docs/guides/deployment-macos.md).
+
+## Try the FastAPI demo
+
+Use a Python environment with the lightweight dependencies. Python 3.11 is the CI baseline. For an offline demo, leave `OPENAI_API_KEY`, `DATABASE_URL` and `QDRANT_URL` unset in the shell that starts the API.
 
 ```bash
 python -m pip install -r requirements-api.txt
-python -m uvicorn apps.api.main:app --reload --port 8000
-```
-
-Without `DATABASE_URL`, the factory uses an in-memory repository and the safe local demo model. Inject `OpenAICompatibleModel`, a SQLAlchemy UoW, and a retriever when embedding the API in another service.
-
-Useful endpoints:
-
-- `GET /health/live` and `GET /health/ready`
-- `POST /api/v1/sessions`
-- `POST /api/v1/sessions/{session_id}/turns` with optional `Idempotency-Key`
-- `GET /api/v1/runs/{run_id}/events` and `/trace`
-- `POST /api/v1/confirmations/{confirmation_id}/approve` or `/reject`
-- `POST /api/v1/worlds/{world_id}/documents` using `X-Document-Id` and `X-Filename` headers
-- `GET /api/v1/worlds/{world_id}/documents` and `/lore/search?q=...`
-
-### Durable API mode
-
-Set `DATABASE_URL` to a PostgreSQL or SQLite URL, run the migration, then start Uvicorn:
-
-```bash
-$env:DATABASE_URL = "sqlite:///./storyweaver.db"  # PowerShell example
-alembic upgrade head
 python -m uvicorn apps.api.main:app --port 8000
 ```
 
-The API keeps external model/vector calls outside database transactions. World writes validate the proposal hash and expected world version before one-time confirmation approval.
+Open [Swagger UI](http://127.0.0.1:8000/docs), create a session with `POST /api/v1/sessions` and body `{"genre":"fantasy"}`, then submit `{"message":"Explore the ruins"}` to `POST /api/v1/sessions/{session_id}/turns`. Use the returned `run_id` to read its trace or events. The demo model echoes the action, and the in-memory session data is cleared when the API process stops.
 
-### Docker Compose
+| Configure | Behavior |
+| --- | --- |
+| `OPENAI_API_KEY`, optional `OPENAI_BASE_URL` and `OPENAI_MODEL` | Enable the OpenAI-compatible model. The default model name is `gpt-4o-mini`. |
+| `DATABASE_URL` | Store sessions, turns, world snapshots, confirmations and document versions in SQLite or PostgreSQL. |
+| `QDRANT_URL`, optional `QDRANT_COLLECTION` | Enable lore ingestion and search using Qdrant and the built-in deterministic hash embedding. The default collection is `storyweaver_lore`. |
+
+FastAPI reads these values from the process environment. Streamlit reads its settings from the environment and the root `.env` file.
+
+### Store API data locally
+
+For a fresh SQLite database, run the following from the repository root using the environment with `requirements-api.txt` installed. On macOS or Linux, use `export DATABASE_URL="sqlite:///./storyweaver.db"` for the first line. For PostgreSQL, use a `postgresql+psycopg://…` URL.
+
+```powershell
+$env:DATABASE_URL = "sqlite:///./storyweaver.db"
+python -m alembic upgrade head
+python -m uvicorn apps.api.main:app --port 8000
+```
+
+The migration chain currently ends at `0006_sqlite_session_keys`. For an existing database, see the [persistence schema contract](docs/design/persistence-schema-contract.md) before upgrading.
+
+### Run the API with Docker Compose
 
 ```bash
 docker compose up --build
 ```
 
-Compose starts PostgreSQL, Qdrant, an Alembic migration job, and the API. Named volumes retain database and vector data. The API is bound to `127.0.0.1:8000`; provider credentials are supplied through the environment and are not committed.
+Compose starts PostgreSQL, Qdrant, a one-time Alembic migration job and the API at `127.0.0.1:8000`. Named volumes retain database and vector index data. Compose passes through `OPENAI_API_KEY`, `OPENAI_BASE_URL` and `OPENAI_MODEL` when supplied.
 
-## Architecture boundary
+### API endpoints
 
-```text
-FastAPI / SSE
-      |
-Agent Runtime ---- Tool Registry ---- WorldStateGateway ---- legacy KnowledgeGraph
-      |                    |
-  Model adapter       RAG tools ---- Retriever ---- InMemory or Qdrant
-      |
-Persistence ports ---- SQLAlchemy models / Alembic
-```
+| Use case | Endpoints |
+| --- | --- |
+| Health and configuration | `GET /health/live`, `GET /health/ready`. Readiness reports the selected backend and retrieval configuration. |
+| Sessions and turns | `POST /api/v1/sessions`, `GET /api/v1/sessions/{session_id}`, `POST /api/v1/sessions/{session_id}/turns`. After a turn has been saved, requests with the same session and `Idempotency-Key` replay its response. Concurrent submissions with the same key can return `409 idempotency_conflict`. |
+| Run diagnostics | `GET /api/v1/runs/{run_id}/trace`, `GET /api/v1/runs/{run_id}/events`. The events endpoint returns recorded events as server-sent events (SSE). |
+| World update approval | `POST /api/v1/confirmations/{confirmation_id}/approve` or `/reject`. |
+| Lore documents and search | `POST /api/v1/worlds/{world_id}/documents`, `GET /api/v1/worlds/{world_id}/documents`, `GET /api/v1/worlds/{world_id}/lore/search?q=...`. Upload the raw `text/plain` or `text/markdown` body with `X-Document-Id` and `X-Filename`. Upload and search return `503 retrieval_unavailable` when retrieval is unconfigured. |
 
-The KG answers “what is true in the current story”; RAG answers “what does the static setting reference say”. RAG results cannot directly mutate the KG. A write must pass allowlists, proposal hashing, expected-version validation, and user confirmation.
+Use the session ID as the world ID when uploading lore for an API session. Read the [HTTP, SSE and trace contract](docs/api/platform-contract.md) for request and event details.
 
-## Testing and migrations
+## How it works
+
+- **Streamlit and the game engine** use `app.py`, `src/ui/`, `src/engine/`, `src/nlu/` and `src/nlg/` for the playable adventure.
+- **FastAPI and application services** use `apps/api/` and `src/application/` for sessions, turns and approvals. The agent in `src/agent/` runs with step, tool-call and time limits. World writes require user confirmation and checks of the proposal hash and current world version.
+- **World state and lore** serve different parts of the story. The knowledge graph tracks the current world state. Retrieval-augmented generation (RAG) looks up published reference material by world and returns source citations. `src/retrieval/` builds the search index, and the published document version controls what readers can see.
+- **API storage** lives in `src/persistence/` and `alembic/`. The run, turn messages, confirmation proposal and tool-attempt records are saved together in one transaction.
+
+## Test and explore
+
+Run the offline platform and architecture checks with `requirements-api.txt` installed:
 
 ```bash
-# Offline platform gate
-python -m pytest tests/agent tests/retrieval tests/api tests/persistence -q
-
-# Full repository regression
-python -m pytest -q
-
-# Database migration smoke test
-alembic upgrade head
+python -m pytest tests/architecture -q
+python -m pytest tests/agent tests/application tests/retrieval tests/api tests/persistence -q
 ```
 
-Core platform tests use fake model/embedding/repository components and do not call the network or download models. The full suite also covers the retained NLU/NLG/knowledge-graph path; its generated evaluation timestamps are not release evidence.
+For offline checks of the game as well, install Streamlit alongside the lightweight dependencies and run:
 
-## Project structure
-
-```text
-story_maker/
-├── apps/api/                  # FastAPI routes and public schemas
-├── src/agent/                 # contracts, model adapter, registry, runtime, tools
-├── src/engine/                # legacy engine and WorldStateGateway
-├── src/persistence/           # ports, SQLAlchemy models, repositories, DB factory
-├── src/retrieval/             # parser, chunker, embeddings, ingestion, retrieval, safety
-├── alembic/                   # migration environment and revisions
-├── tests/agent/               # offline Agent contract/runtime scenarios
-├── tests/retrieval/           # deterministic RAG, ingestion, reranking and safety tests
-├── tests/api/                 # FastAPI/SSE/confirmation/RAG tests
-├── tests/persistence/         # in-memory and SQLite repository tests
-├── Dockerfile
-├── docker-compose.yml
-├── requirements-api.txt       # lightweight API/runtime dependencies
-└── requirements.txt           # existing NLU/Streamlit/ML environment
+```bash
+python -m pytest tests/engine tests/kg tests/test_start_game.py tests/test_state_manager.py tests/test_rerun.py -m "not model and not network" -q
 ```
 
-## Upgrade design documents
+CI also tests PostgreSQL and Qdrant against dedicated services. See the [CI workflow](.github/workflows/ci.yml) for the full commands and environment variables, and the [evaluation guide](tests/evaluation/README.md) for benchmarks.
 
+- [Documentation index](docs/README.md)
 - [Agent platform architecture](docs/design/agent-platform-architecture.md)
-- [RAG architecture and payload contract](docs/design/rag-architecture.md)
-- [HTTP/SSE/trace contract](docs/api/platform-contract.md)
-- [Upgrade baseline](docs/reports/storyweaver-upgrade-baseline-2026-09-19.md)
-
-The implementation does not claim production-grade throughput or quality numbers without a reproducible report. Any future Agent/RAG evaluation must preserve raw per-case results, model versions, configuration fingerprints, commit IDs, and latency definitions.
+- [Lore publication and retrieval contract](docs/design/lore-publication-contract.md)
+- [Architecture governance and recorded decisions](docs/design/architecture-governance-plan.zh.md)
