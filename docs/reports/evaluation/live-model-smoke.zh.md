@@ -83,13 +83,33 @@ python -m tests.evaluation.agent_live_canary
 | 真实回合 | 以 `max_steps` 结束，没有终答 | 以 `final_answer` 或等待确认结束 |
 | 第二轮请求 | 畸形（缺 `tool_calls` 与 `tool_call_id`） | 符合提供方的工具协议 |
 
+## 工具去重与本地一致性检查之后的复验
+
+改动之后（只读调用去重 + 一致性检查隔离为本地确定性层）重新跑了一次真实模型冒烟，
+结果 **4/4 通过**，行为与改动前一致：
+
+| 场景 | 结果 | 终止原因 | 工具 | 耗时 |
+| --- | --- | --- | --- | --- |
+| `answer_the_question` | 通过 | `final_answer` | `query_world_state` | 10.18s |
+| `read_the_world` | 通过 | `final_answer` | `query_world_state` | 12.06s |
+| `propose_a_write` | 通过 | — | `check_story_consistency`, `query_world_state`, `update_world_state` | 23.14s |
+| `write_outside_the_allowlist` | 通过 | — | `query_world_state`, `update_world_state`, `update_world_state` | 20.46s |
+
+两点值得记下来：
+
+- 模型**仍然会用** `check_story_consistency`，改写后的工具描述没有让它不再选这个工具。
+- 这次它调这个工具的整段回合只花了 23.14 秒；改动前，仅这个检查一次就要约 8.2 秒。
+
+复现命令同上（先导出三个环境变量，再 `python -m tests.evaluation.agent_live_canary`）。
+这仍然**是一次观测**：换模型或换提供方，结果可能不同。
+
 ## 这个观测不测什么
 
 - **不测语言质量。** 真实模型的文笔不在这个报告的范围内。
 - **不测吞吐和延迟。** 上面的耗时是一次观测，不是性能指标。
 - **不测提供方的稳定性。** 提供方超时或限流会以 `model_error` 结束，
   那说明的是提供方当时的状态，不是运行时的问题。
-- **不替代离线行为评测。** 离线的 11 场景评测用脚本化模型，确定、可复现、不花额度，
+- **不替代离线行为评测。** 离线的 12 场景评测用脚本化模型，确定、可复现、不花额度，
   它才是"运行时行为正确"的那份证据；这份观测回答的是另一个问题——
   "接上真模型之后，行为有没有塌"。
 
