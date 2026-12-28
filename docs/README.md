@@ -59,6 +59,7 @@ All project documentation is organized in subdirectories by topic.
 - [Project Highlights](project/agent-project-highlights.zh.md) — 每条主张的代码位置与验证方式
 - [Interview Notes](project/interview-notes.zh.md) — 面试问答：每个设计决策的动机、备选方案与局限
 - [Runtime Prompt Contract](design/agent-runtime-prompt-contract.md) — 运行时提示契约：对照实验的结果与"默认关闭"的决定
+- [Read Deduplication & Local Consistency](design/tool-read-deduplication-and-local-consistency.md) — 只读工具去重与本地一致性检查：运行内按参数指纹去重、Agent 检查不再发网络请求
 
 - [Entity Importance Scoring](design/entity-importance.md)
 - [Hybrid NLG Architecture](design/hybrid-nlg-architecture.md)

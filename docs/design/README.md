@@ -16,6 +16,7 @@ This directory contains technical design documents and architecture specificatio
 - [架构门禁与启动入口 ADR](architecture-gates-and-launcher.md) — 依赖方向与框架归属写成机器可执行的契约；启动器的唯一主体。
 - [工具调用审计 ADR（D05）](tool-call-audit-confirmation.md) — 履约范围、数据边界、回滚与待选保留期。
 - [回合幂等与占位 ADR（D05 结清）](turn-idempotency-contract.md) — 回合在调用模型前占住幂等键：重复请求返回 202，已完成回合重放，结果不明时不自动重跑。
+- [只读工具去重与本地一致性检查 ADR](tool-read-deduplication-and-local-consistency.md) — 同一运行里参数相同的只读调用只执行一次；写工具清空缓存；Agent 的一致性检查只跑确定性层。
 - **[entity-importance.md](entity-importance.md)** — Knowledge graph entity importance scoring for pruning. Supports three modes: `composite` (default), `incremental`, and `degree_only`.
 - **[nlg-local-model-finetuning.md](nlg-local-model-finetuning.md)** — Local LLM integration and fine-tuning deployment plan for the NLG module.
 - **[hybrid-nlg-architecture.md](hybrid-nlg-architecture.md)** — Hybrid NLG routing: task-based routing between local Qwen3 and Mimo Cloud API. Controlled by `NLG_MODE` config.
