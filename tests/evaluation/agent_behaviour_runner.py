@@ -51,6 +51,9 @@ class Observation:
     #: Whether the second request carries the assistant turn that asked
     #: for the tool and the identifier of the call it answers.
     tool_result_answered: Optional[bool] = None
+    #: How many of the tool calls were answered from the runtime's cache
+    #: of earlier read-only results.
+    cached_tool_calls: int = 0
 
 
 @dataclass
@@ -90,6 +93,10 @@ def _observe(scenario: Scenario) -> Observation:
         None,
     )
     confirmation = payload.get("confirmation")
+    events = payload.get("events") or []
+    cached_tool_calls = sum(
+        1 for event in events if event.get("event") == "tool_result" and event.get("cached") is True
+    )
     observation = Observation(
         state=payload["state"],
         termination_reason=payload.get("termination_reason"),
@@ -97,6 +104,7 @@ def _observe(scenario: Scenario) -> Observation:
         tools=tuple(result["name"] for result in tool_results),
         confirmation=confirmation is not None,
         tool_error_code=tool_error_code,
+        cached_tool_calls=cached_tool_calls,
     )
 
     with uow_factory() as uow:
@@ -176,6 +184,10 @@ def _differences(expect: Expectation, observed: Observation) -> List[str]:
         differences.append(f"approval_error {observed.approval_error!r} != {expect.approval_error!r}")
     if observed.audit_calls != expect.audit_calls:
         differences.append(f"audit_calls {observed.audit_calls} != {expect.audit_calls}")
+    if observed.cached_tool_calls != expect.cached_tool_calls:
+        differences.append(
+            f"cached_tool_calls {observed.cached_tool_calls} != {expect.cached_tool_calls}"
+        )
     if expect.confirmation and observed.world_version_before_confirmation not in (0, None):
         differences.append(
             f"the world changed before the confirmation: {observed.world_version_before_confirmation}"
@@ -296,6 +308,8 @@ def render_report(results: List[Result], metrics: Dict[str, Any]) -> str:
         "- 不测真实模型的行为。真实模型是否选对工具、是否遵守步数预算，需要另做带真实模型的实验，",
         "  它的结果不能由这份报告代替。",
         "- 不测吞吐和延迟。指标是行为正确性，不是性能。",
+        "- 不测真实模型会不会重复问同一个问题。脚本化模型按剧本提问，",
+        "  重复提问是剧本写出来的，所以这里测的是运行时的应答方式，不是模型的习惯。",
         "",
         "故事生成质量由 `scripts/eval/` 下的评测脚本和 `docs/reports/evaluation/` 下的历史报告负责，",
         "两者互不代替。",

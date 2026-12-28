@@ -8,6 +8,7 @@ quality of the language a model writes.
 """
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -31,9 +32,18 @@ def _write_call(
     return ModelToolCall(id=call_id, name="update_world_state", arguments_raw=arguments)
 
 
-def _query_call(call_id: str = "call-query") -> ModelToolCall:
-    """Return a tool call that reads the world."""
-    return ModelToolCall(id=call_id, name="query_world_state", arguments_raw="{}")
+def _query_call(call_id: str = "call-query", *, entity_name: str | None = None) -> ModelToolCall:
+    """Return a tool call that reads the world.
+
+    The entity name is part of the question, so two calls that name
+    different entities ask different things and neither is the other
+    one's answer.
+    """
+    if entity_name is None:
+        arguments = "{}"
+    else:
+        arguments = json.dumps({"entity_name": entity_name})
+    return ModelToolCall(id=call_id, name="query_world_state", arguments_raw=arguments)
 
 
 @dataclass(frozen=True)
@@ -53,6 +63,9 @@ class Expectation:
     tool_error_code: Optional[str] = None
     approval_error: Optional[str] = None
     audit_calls: int = 0
+    #: How many of the tool calls were answered from the runtime's cache
+    #: of earlier read-only results instead of running the tool again.
+    cached_tool_calls: int = 0
 
 
 @dataclass(frozen=True)
@@ -178,10 +191,10 @@ SCENARIOS: Tuple[Scenario, ...] = (
         title="步数预算限制会拦住失控的 Agent",
         proves="不断调工具的 Agent 会被运行时断掉。",
         responses=(
-            ModelResponse(tool_calls=[_query_call("call-1")]),
-            ModelResponse(tool_calls=[_query_call("call-2")]),
-            ModelResponse(tool_calls=[_query_call("call-3")]),
-            ModelResponse(tool_calls=[_query_call("call-4")]),
+            ModelResponse(tool_calls=[_query_call("call-1", entity_name="aurelia")]),
+            ModelResponse(tool_calls=[_query_call("call-2", entity_name="moon_gate")]),
+            ModelResponse(tool_calls=[_query_call("call-3", entity_name="tide")]),
+            ModelResponse(tool_calls=[_query_call("call-4", entity_name="lantern")]),
         ),
         expect=Expectation(
             state="failed",
@@ -206,6 +219,24 @@ SCENARIOS: Tuple[Scenario, ...] = (
             model_calls=2,
             tools=("query_world_state",),
             audit_calls=1,
+        ),
+    ),
+    Scenario(
+        id="the_same_read_is_executed_once",
+        title="同一个只读查询只执行一次",
+        proves="同一个只读问题问两遍，只付一次工具代价；两次调用各自拿到答案。",
+        responses=(
+            ModelResponse(tool_calls=[_query_call("call-read-1", entity_name="aurelia")]),
+            ModelResponse(tool_calls=[_query_call("call-read-2", entity_name="aurelia")]),
+            ModelResponse(content="Aurelia is still at the gate."),
+        ),
+        expect=Expectation(
+            state="completed",
+            termination_reason="final_answer",
+            model_calls=3,
+            tools=("query_world_state", "query_world_state"),
+            audit_calls=2,
+            cached_tool_calls=1,
         ),
     ),
     Scenario(

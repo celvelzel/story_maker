@@ -19,18 +19,18 @@ python -m tests.evaluation.agent_behaviour_runner
 
 | 指标 | 数值 |
 | --- | --- |
-| 场景数 | 11 |
-| 通过 | 11 |
+| 场景数 | 12 |
+| 通过 | 12 |
 | 通过率 | 100.0% |
 | 工具选择正确率 | 100.0% |
 | 写权限策略遵守率 | 100.0% |
-| 平均模型调用次数 | 1.455 |
+| 平均模型调用次数 | 1.583 |
 
 终止原因分布：
 
 | 终止原因 | 场景数 |
 | --- | --- |
-| `final_answer` | 4 |
+| `final_answer` | 5 |
 | `invalid_arguments` | 1 |
 | `max_steps` | 1 |
 | `model_error` | 1 |
@@ -51,6 +51,7 @@ python -m tests.evaluation.agent_behaviour_runner
 | `model_failure_is_reported` | 模型服务商错误以客户端可处理的原因结束回合。 | 通过 |
 | `the_step_budget_is_enforced` | 不断调工具的 Agent 会被运行时断掉。 | 通过 |
 | `the_tool_result_is_answered_to_the_model` | 工具结果带着它回答的那次调用回到模型，模型据此给出终答。 | 通过 |
+| `the_same_read_is_executed_once` | 同一个只读问题问两遍，只付一次工具代价；两次调用各自拿到答案。 | 通过 |
 | `one_key_costs_one_model_call` | 重复请求重放已存的回合，不会再付一次模型的钱。 | 通过 |
 
 ## 这个评测不测什么
@@ -59,6 +60,8 @@ python -m tests.evaluation.agent_behaviour_runner
 - 不测真实模型的行为。真实模型是否选对工具、是否遵守步数预算，需要另做带真实模型的实验，
   它的结果不能由这份报告代替。
 - 不测吞吐和延迟。指标是行为正确性，不是性能。
+- 不测真实模型会不会重复问同一个问题。脚本化模型按剧本提问，
+  重复提问是剧本写出来的，所以这里测的是运行时的应答方式，不是模型的习惯。
 
 故事生成质量由 `scripts/eval/` 下的评测脚本和 `docs/reports/evaluation/` 下的历史报告负责，
 两者互不代替。
