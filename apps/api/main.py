@@ -1,4 +1,4 @@
-"""FastAPI boundary around the finite Agent runtime.
+﻿"""FastAPI boundary around the finite Agent runtime.
 
 The default app is an offline in-memory demo. Supplying ``DATABASE_URL``
 switches the same routes to SQLAlchemy repositories; the Agent and API code
@@ -49,6 +49,18 @@ logger = logging.getLogger(__name__)
 
 #: The model the API asks for when the environment does not name one.
 DEFAULT_API_MODEL = "gpt-4o-mini"
+
+#: The run budget the environment may raise.  The defaults are the ones
+#: the runtime has always used, so an environment that names nothing
+#: behaves exactly as before.
+DEFAULT_AGENT_MAX_STEPS = 4
+DEFAULT_AGENT_TOTAL_TIMEOUT_SECONDS = 30.0
+MAX_AGENT_MAX_STEPS = 32
+MAX_AGENT_TOTAL_TIMEOUT_SECONDS = 600.0
+
+#: The time the request still needs after the model budget is spent:
+#: writing the run, the messages and the proposal.
+TURN_SUBMISSION_MARGIN_SECONDS = 15.0
 
 
 #: Stable error code to HTTP status. The codes are owned by the application
@@ -110,6 +122,77 @@ def _trace_id(request: Request) -> str:
     return request.headers.get("X-Trace-Id", f"trace_{uuid4().hex}")
 
 
+def read_positive_int(name: str, *, default: int, upper: int) -> int:
+    """Return a positive integer from the environment.
+
+    An invalid value is refused instead of being replaced by the
+    default: a typo in a budget would otherwise silently change how long
+    a turn may run.
+    """
+    raw = os.getenv(name, "").strip()
+    if not raw:
+        return default
+    try:
+        value = int(raw)
+    except ValueError as exc:
+        raise ValueError(f"{name} must be an integer, got {raw!r}") from exc
+    if value < 1 or value > upper:
+        raise ValueError(f"{name} must be between 1 and {upper}, got {value}")
+    return value
+
+
+def read_positive_float(name: str, *, default: float, upper: float) -> float:
+    """Return a positive number from the environment."""
+    raw = os.getenv(name, "").strip()
+    if not raw:
+        return default
+    try:
+        value = float(raw)
+    except ValueError as exc:
+        raise ValueError(f"{name} must be a number, got {raw!r}") from exc
+    if value <= 0 or value > upper:
+        raise ValueError(f"{name} must be between 0 (exclusive) and {upper}, got {value}")
+    return value
+
+
+def read_lease_seconds() -> float:
+    """Return the reservation lease the environment asks for."""
+    raw = os.getenv("TURN_RESERVATION_LEASE_SECONDS", "").strip()
+    if not raw:
+        return DEFAULT_TURN_RESERVATION_LEASE_SECONDS
+    try:
+        value = float(raw)
+    except ValueError as exc:
+        raise ValueError(f"TURN_RESERVATION_LEASE_SECONDS must be a number, got {raw!r}") from exc
+    if value <= 0:
+        raise ValueError(f"TURN_RESERVATION_LEASE_SECONDS must be positive, got {value}")
+    return value
+
+
+def build_runtime_budget() -> tuple[int, float]:
+    """Return the step and timeout budget the API runs with.
+
+    The budget has to fit inside the reservation lease.  A lease that
+    expires while the run is still going would let a duplicate request
+    take the turn over, and the duplicate would pay for a second model
+    call -- the exact thing the reservation exists to prevent.
+    """
+    max_steps = read_positive_int("AGENT_MAX_STEPS", default=DEFAULT_AGENT_MAX_STEPS, upper=MAX_AGENT_MAX_STEPS)
+    total_timeout = read_positive_float(
+        "AGENT_TOTAL_TIMEOUT_SECONDS",
+        default=DEFAULT_AGENT_TOTAL_TIMEOUT_SECONDS,
+        upper=MAX_AGENT_TOTAL_TIMEOUT_SECONDS,
+    )
+    lease = read_lease_seconds()
+    if total_timeout + TURN_SUBMISSION_MARGIN_SECONDS >= lease:
+        raise ValueError(
+            "the run budget must be shorter than the reservation lease: "
+            f"AGENT_TOTAL_TIMEOUT_SECONDS={total_timeout} plus a {TURN_SUBMISSION_MARGIN_SECONDS}s "
+            f"submission margin must stay below TURN_RESERVATION_LEASE_SECONDS={lease}"
+        )
+    return max_steps, total_timeout
+
+
 def create_app(
     *,
     model: AgentModel | None = None,
@@ -134,11 +217,14 @@ def create_app(
         uow_factory = create_in_memory_uow_factory()
         app.state.storage_backend = "in_memory_demo"
 
+    max_steps, total_timeout = build_runtime_budget()
+    lease = read_lease_seconds()
+
     def runtime_factory() -> AgentRuntime:
         definitions = default_world_tools()
         if retriever is not None:
             definitions.append(lore_tool())
-        return AgentRuntime(model, ToolRegistry(definitions))
+        return AgentRuntime(model, ToolRegistry(definitions), max_steps=max_steps, total_timeout_seconds=total_timeout)
 
     app.state.uow_factory = uow_factory
     app.state.runtime_factory = runtime_factory
@@ -148,7 +234,6 @@ def create_app(
     lore_search = LoreSearchService(retriever, PublishedVersions(uow_factory)) if retriever is not None else None
     app.state.lore_search = lore_search
 
-    lease = float(os.getenv("TURN_RESERVATION_LEASE_SECONDS", "") or DEFAULT_TURN_RESERVATION_LEASE_SECONDS)
     sessions = SessionService(
         uow_factory=uow_factory,
         runtime_factory=runtime_factory,

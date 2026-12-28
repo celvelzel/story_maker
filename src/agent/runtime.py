@@ -116,7 +116,12 @@ class AgentRuntime:
             })
             for model_call in response.tool_calls:
                 if tool_calls_used >= self.max_tool_calls:
-                    return self._failed(outcome, TerminationReason.MAX_STEPS, AgentError("max_steps", "runtime", "Maximum Agent tool calls exceeded"))
+                    return self._failed(outcome, TerminationReason.MAX_STEPS, AgentError(
+                        "max_steps",
+                        "runtime",
+                        f"Maximum Agent tool calls exceeded: {tool_calls_used}/{self.max_tool_calls}",
+                        details={"tool_calls_used": tool_calls_used, "max_tool_calls": self.max_tool_calls, "max_steps": self.max_steps},
+                    ))
                 tool_calls_used += 1
                 proposed = self._event(run, "tool_proposed", tool=model_call.name, tool_call_id=model_call.id)
                 events.append(proposed)
@@ -164,7 +169,12 @@ class AgentRuntime:
                     return self._failed(outcome, TerminationReason.TOOL_ERROR, AgentError("tool_error", "tool_execute", "Tool execution failed"), attempt=attempt)
         run.state = RunState.FAILED
         run.termination_reason = TerminationReason.MAX_STEPS
-        run.error = AgentError("max_steps", "runtime", "Maximum Agent steps exceeded").as_contract()
+        run.error = AgentError(
+            "max_steps",
+            "runtime",
+            f"Maximum Agent steps exceeded: {run.step_count}/{self.max_steps}",
+            details={"steps": run.step_count, "max_steps": self.max_steps, "max_tool_calls": self.max_tool_calls},
+        ).as_contract()
         events.append(self._event(run, "failed", reason=run.termination_reason.value))
         return outcome
 
