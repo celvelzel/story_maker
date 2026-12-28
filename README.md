@@ -176,14 +176,21 @@ without a network:
 python -m tests.evaluation.agent_behaviour_runner
 ```
 
-The report lists ten scenarios -- tool choice, the write policy, the step
-budget, the failure reasons, the cost of an idempotency key -- and states
+The report lists eleven scenarios -- tool choice, the write policy, the step
+budget, the failure reasons, the cost of an idempotency key, the protocol
+round trip of a tool result -- and states
 plainly what it does not measure. See
 [the agent runtime evaluation](docs/reports/evaluation/agent-runtime-evaluation.md).
 
 - [Documentation index](docs/README.md)
+- [One page project card: what it is, what to write, how to reproduce it](docs/project/agent-project-card.zh.md)
 - [Project highlights: every claim and how to verify it](docs/project/agent-project-highlights.zh.md)
 - [Agent runtime evaluation](docs/reports/evaluation/agent-runtime-evaluation.md)
+- [Live model smoke observation](docs/reports/evaluation/live-model-smoke.zh.md)
 - [Agent platform architecture](docs/design/agent-platform-architecture.md)
 - [Lore publication and retrieval contract](docs/design/lore-publication-contract.md)
 - [Architecture governance and recorded decisions](docs/design/architecture-governance-plan.zh.md)
+
+## License
+
+[MIT](LICENSE) · Copyright (c) 2026 Ricky MA

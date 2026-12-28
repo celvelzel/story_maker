@@ -174,12 +174,18 @@ Agent 运行时自己的行为单独评测，离线、不依赖网络：
 python -m tests.evaluation.agent_behaviour_runner
 ```
 
-报告列出十个场景——工具选择、写权限策略、步数预算、失败原因、幂等键的代价——
+报告列出十一个场景——工具选择、写权限策略、步数预算、失败原因、幂等键的代价、工具结果的协议回传——
 并写明它不测什么。见[Agent 运行时行为评测](docs/reports/evaluation/agent-runtime-evaluation.md)。
 
 - [文档索引](docs/README.md)
+- [一页项目卡：定位、简历句与复现命令](docs/project/agent-project-card.zh.md)
 - [项目亮点清单：每条主张与验证方式](docs/project/agent-project-highlights.zh.md)
 - [Agent 运行时行为评测](docs/reports/evaluation/agent-runtime-evaluation.md)
+- [真实模型链路观测](docs/reports/evaluation/live-model-smoke.zh.md)
 - [Agent 平台架构](docs/design/agent-platform-architecture.md)
 - [设定资料发布与检索契约](docs/design/lore-publication-contract.md)
 - [架构治理与决策记录](docs/design/architecture-governance-plan.zh.md)
+
+## 许可证
+
+[MIT](LICENSE) · Copyright (c) 2026 Ricky MA

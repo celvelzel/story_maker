@@ -1,0 +1,108 @@
+﻿# StoryWeaver · 一页项目卡
+
+> 面向评审者、面试官和下一位维护者。每一条主张都能在仓库里找到代码位置和验证命令。
+
+## 一句话
+
+带长期世界状态、检索资料库和人工确认闸门的单 Agent 互动叙事系统；
+工程重点不是"能生成故事"，而是**让 Agent 的每一次行为都可审计、可重放、可拒绝**。
+
+## 技术栈
+
+Python 3.11+ · FastAPI · Pydantic v2 · SQLAlchemy 2 + Alembic · Qdrant · NetworkX ·
+Streamlit · pytest · GitHub Actions
+
+## 三条能写进简历的句子
+
+| # | 句子 | 证据 |
+| --- | --- | --- |
+| 1 | 设计并实现**有限回合的 Agent 运行时**：带步数/超时双预算、六类具名终止原因（`final_answer` / `max_steps` / `unknown_tool` / `invalid_arguments` / `permission_denied` / `tool_timeout`），并按 OpenAI 工具调用协议回传工具结果，使真实模型在第二轮对话中能正确续写。 | `src/agent/runtime.py`、`src/agent/contracts.py::openai_tool_calls`、`tests/agent/test_tool_message_protocol.py` |
+| 2 | 设计**回合幂等占位协议**：幂等键在调用模型*之前*被占住，重复提交返回 `202` 且不产生第二次模型调用，同键异内容返回 `409`，进程被杀导致下落不明时返回 `409 turn_outcome_unknown` 而不自动重跑。 | `src/application/sessions.py`、`docs/design/turn-idempotency-contract.md`、`tests/api/test_turn_idempotency.py` |
+| 3 | 建立**机器可执行的架构治理**：10 道门禁把依赖方向、框架归属、跨包私有名、"同一语义只留一份实现"等约定写成 CI 里会失败的测试，离线回归 488 passed / 13 skipped。 | `tests/architecture/architecture_contract.py`、`python -m pytest tests/architecture -q` |
+
+## 系统结构
+
+```
+    玩家 / 客户端
+          |
+          v
+  +---------------+   解析请求 · 映射错误 · 稳定错误信封
+  |    apps/api   |   (FastAPI)
+  +---------------+
+          |
+          v
+  +-------------------+  会话 · 回合 · 确认用例 · 事务边界
+  |   src/application |
+  +-------------------+
+          |
+          v
+  +-------------------+  有限循环 · 工具注册表 · 策略 · 审计
+  |     src/agent    |
+  +-------------------+
+          |
+          v
+  +-------------------+          +-------------------+
+  |   src/engine     |          |   src/retrieval   |
+  |  世界状态（版本） |          |  资料索引（投影）  |
+  +-------------------+          +-------------------+
+          |
+          v
+  +-------------------+
+  |  src/persistence  |  SQLAlchemy · Alembic · 内存 / SQLite / PostgreSQL
+  +-------------------+
+```
+
+四层之间只有单向依赖，且这条依赖方向由门禁守着。
+
+## 三条设计决策（详见[项目亮点清单](agent-project-highlights.zh.md)）
+
+1. **幂等键在调用模型之前占住** —— 重复提交从"两次计费 + 误导性 409"变成"零额外开销 + 明确 202"。
+2. **写权限与世界词表分离** —— 世界能存什么类型，和 Agent 能写什么类型，是两份名单。
+3. **资料可见性只有一个权威** —— 文档表决定什么可见，向量索引只是它的投影。
+
+## 一分钟复现
+
+```bash
+python -m pip install -r requirements-api.txt
+
+python scripts/demo/run_agent_demo.py                       # 离线端到端演示
+python -m tests.evaluation.agent_behaviour_runner            # 11 场景行为评测
+python -m pytest tests/architecture -q                      # 10 道架构门禁
+```
+
+接上真实模型再跑一次：
+
+```bash
+export OPENAI_BASE_URL=http://127.0.0.1:3425/v1
+export OPENAI_API_KEY=<你的密钥>
+export OPENAI_MODEL=auto/glm-5.3-flash
+python scripts/demo/run_agent_demo.py --mode live --message "I enter the ruined hall"
+python -m tests.evaluation.agent_live_canary                # 真实模型冒烟观测
+```
+
+## 可复现的工程数字（2026-12-28）
+
+| 指标 | 数值 | 复现命令 |
+| --- | --- | --- |
+| 离线回归 | 488 passed / 13 skipped | `python -m pytest -m "not model and not network" -q` |
+| 架构门禁 | 10 道 | `python -m pytest tests/architecture -q` |
+| Agent 行为评测 | 11 场景，100% 通过 | `python -m tests.evaluation.agent_behaviour_runner` |
+| 真实模型观测 | 3 个模型，GLM-5.3 上 4/4 | `python -m tests.evaluation.agent_live_canary` |
+| CI 作业 | 7 个（含 PostgreSQL / Qdrant 真实后端） | `.github/workflows/ci.yml` |
+| 数据库迁移 | Alembic 到 `0006_sqlite_session_keys` | `python -m alembic upgrade head` |
+
+13 个跳过的是需要真实 PostgreSQL、Qdrant 和可选 fastcoref 的用例；CI 里它们由对应作业覆盖。
+
+## 不要写进简历的话
+
+- **没有**多 Agent 编排。这是本机单 Agent 的产品决定（D01），不是能力缺失。
+- **没有**登录、权限隔离和多用户存档（D04 / D08 明确延期）。
+- **行为评测不测语言质量。** 脚本化模型不会写故事，所以它对文笔、连贯性没有任何结论。
+- **历史 MiMo 质量报告不代表当前模型。** 那是旧链路的实验结果。
+- **真实模型观测不是门禁。** 它是一次观测，换模型结果就变。
+
+## 已知边界
+
+- 幂等占位跨进程接管需要额外的存活探测，本轮不做（D04 决定的本机单进程范围）。
+- 多进程下"下落不明"的判断会依赖进程存活；唯一约束仍保证同一时刻只有一行占位。
+- `check_story_consistency` 会触发遗留的冲突检测路径，实测单次约 9 秒。

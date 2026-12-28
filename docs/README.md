@@ -37,6 +37,8 @@ All project documentation is organized in subdirectories by topic.
 ### 🧪 Testing & Evaluation
 
 - [Agent Runtime Evaluation](reports/evaluation/agent-runtime-evaluation.md) — 离线可复现的 Agent 运行时行为评测：工具选择、写权限策略、终止原因与幂等代价
+- [Live Model Smoke Observation](reports/evaluation/live-model-smoke.zh.md) — 真实模型下的一次链路观测，含三个模型的行为对照
+- [Live Canary](reports/evaluation/live-canary.md) — 真实模型冒烟观测结果（观测，不是门禁）
 - [Automated Test Report](reports/test-results/automated_test_report.md) — NLU/NLG/KG test results
 - [KG On/Off Benchmark](reports/test-results/kg-on-off-report.md) — Generation quality with/without KG
 - [Tri-Config Comparison](reports/evaluation/tri-config-comparison.md) — API vs. local vs. hybrid
@@ -51,6 +53,9 @@ All project documentation is organized in subdirectories by topic.
 - [DistilBERT Troubleshooting](fixes/distilbert-troubleshooting.md)
 
 ### 📐 Architecture & Design
+
+- [One Page Project Card](project/agent-project-card.zh.md) — 一页项目卡：定位、简历句、复现命令与已知边界
+- [Project Highlights](project/agent-project-highlights.zh.md) — 每条主张的代码位置与验证方式
 
 - [Entity Importance Scoring](design/entity-importance.md)
 - [Hybrid NLG Architecture](design/hybrid-nlg-architecture.md)
