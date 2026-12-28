@@ -9,6 +9,9 @@
 - CI 的 legacy 作业没装 pyvis，知识图谱可视化退回静态页，导致可视化契约的 3 个用例失败。
   pyvis 只在 `requirements.txt` 里，legacy 作业只装了 `requirements-api.txt` 与 streamlit，
   现在该作业补装与 `requirements.txt` 相同下界的 pyvis。
+- 工具调用审计记录的读回顺序在系统时钟重复时变成随机：同一回合的两次提议常常读到同一时刻，
+  排序退化为按随机标识符比较，顺序与提议顺序不符。记录时间现在在重复时向前挪一微秒，
+  顺序恢复为提议顺序，内存、SQLite 与 PostgreSQL 一致。
 
 ### 新增
 - 工具预算按风险级别分开：读调用和写提议各有自己的额度，额度用完时回合以具名终止原因

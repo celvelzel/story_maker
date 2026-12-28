@@ -450,6 +450,29 @@ def test_audit_records_distinct_results_for_reused_model_id(backend, last_name, 
     assert "secret" not in str(records)
 
 
+def test_audit_keeps_the_proposal_order_when_the_clock_repeats(backend):
+    """Two proposals that share a clock reading are still read back in order."""
+    from src.agent.contracts import utc_now
+    from src.agent.runtime import ToolAttempt
+    from src.application.audit import audit_records
+
+    # The identifiers sort the other way round, so an unordered read
+    # would return them swapped.
+    same_moment = utc_now()
+    attempts = [
+        ToolAttempt("zzz-first-proposal", same_moment, name="query_world_state", outcome={"ok": True}),
+        ToolAttempt("aaa-second-proposal", same_moment, name="query_world_state", outcome={"ok": False}),
+    ]
+    with backend.uow_factory() as uow:
+        for record in audit_records("audit-run", attempts):
+            uow.runs.record_tool_call(record)
+        uow.commit()
+    with backend.uow_factory() as uow:
+        records = list(uow.runs.list_tool_calls("audit-run"))
+    assert [row.call_id for row in records] == ["zzz-first-proposal", "aaa-second-proposal"]
+    assert records[0].created_at < records[1].created_at
+
+
 def test_audit_caps_registered_argument_names_before_writing(backend):
     import json
 
