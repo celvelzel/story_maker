@@ -6,6 +6,27 @@
 
 ---
 
+## 0.b 执行结果（2026-12-28 定稿后）
+
+本计划已执行完毕，阶段 A–F 的批次全部落地并推送到 `main`。**下面各节保留的是当时的
+现状盘点与计划正文，数字属于当时的快照；现在的数字见下面的表。**
+
+| 阶段 | 结果 | 证据 |
+| --- | --- | --- |
+| A 修协议 | 完成。工具结果带 assistant `tool_calls` 与 `tool_call_id` 回传 | `src/agent/contracts.py::openai_tool_calls` |
+| B 预算与配置 | 完成。`AGENT_MAX_STEPS` / `AGENT_TOTAL_TIMEOUT_SECONDS` 可配，装配层校验预算 < 租期；模型设置成组解析 | `apps/api/main.py::build_runtime_budget`、`src/utils/api_client.py::resolve_api_target` |
+| C 系统提示 | 完成对照实验后**决定不给**：24 次真实调用，两变体行为完全一致，提示只少调 0.5 次工具但耗时多 35%。留了 `AGENT_RUNTIME_PROMPT` 开关 | [提示契约 ADR](design/agent-runtime-prompt-contract.md) |
+| D 真实模型证据 | 完成。live 模式 fail-closed、真实模型冒烟观测、三模型对照记录 | [真实模型链路观测](reports/evaluation/live-model-smoke.zh.md) |
+| E 简历包装 | 完成。一页项目卡、面试问答、亮点清单、README 门面、MIT LICENSE（Ricky MA） | `docs/project/` |
+| F 工程基线 | 完成。CHANGELOG、CONTRIBUTING、SECURITY、`pyproject.toml` | 仓库根目录 |
+| 追加：工具成本与调用边界 | 完成。同一次运行内只读调用按参数指纹去重；一致性检查隔离为本地确定性层（**能力削减**，已在 ADR 与 CHANGELOG 写明） | [去重与本地一致性检查 ADR](design/tool-read-deduplication-and-local-consistency.md) |
+
+**当前数字（2026-12-28）：** 离线回归 **529 passed / 13 skipped**，架构门禁 **10 道**，
+行为评测 **12 场景 100% 通过**，CI **7 个作业**，Alembic `0006_sqlite_session_keys`，
+`v0.1.0` 标签。
+
+---
+
 ## 0. 结论先行
 
 工程底子已经够了：Agent 运行时、回合幂等占位、写权限与人工确认、世界版本、资料可见性单一权威、
@@ -368,7 +389,7 @@ README（双语）顶部加：CI 徽章、一句话定位、"3 条命令跑通"�
 | --- | --- | --- |
 | 真实模型行为不稳定（同一 prompt 两次结果不同） | live 证据被质疑 | 报告写明"观测"性质；核心结论仍由离线确定性门禁承担 |
 | 托管 CI 访问不到本机网关 | live 作业无法在 CI 里跑 | 只做手动触发作业；无凭据明确 skip |
-| 改消息链影响既有断言 | 回归 | 脚本化 11 场景必须 100%；逐条对齐断言而非放宽 |
+| 改消息链影响既有断言 | 回归 | 脚本化 12 场景必须 100%；逐条对齐断言而非放宽 |
 | 触及 `api_client.py` 影响 Streamlit 既有路径 | 破坏线上玩法 | B-3 采用"成组解析"而非"禁止差异"，并加全组合回归测试 |
 | 预算/租期配置不当 | 幂等保证被破坏 | B-2 在装配层校验，不满足就启动失败 |
 | 包装过度导致失真 | 面试被戳穿 | 沿用"不夸大"清单；每个数字可复现；对照实验结论如实记录（含"不做什么"） |

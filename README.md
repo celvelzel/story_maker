@@ -214,9 +214,9 @@ without a network:
 python -m tests.evaluation.agent_behaviour_runner
 ```
 
-The report lists eleven scenarios -- tool choice, the write policy, the step
+The report lists twelve scenarios -- tool choice, the write policy, the step
 budget, the failure reasons, the cost of an idempotency key, the protocol
-round trip of a tool result -- and states
+round trip of a tool result, the same read executed once -- and states
 plainly what it does not measure. See
 [the agent runtime evaluation](docs/reports/evaluation/agent-runtime-evaluation.md).
 
