@@ -17,7 +17,26 @@ jobs:
       - run: pip install -r requirements-api.txt
       - name: run the architecture gates
         run: python -m pytest tests/architecture -q
-      - run: python -m pytest tests/agent tests/application tests/retrieval tests/api tests/persistence -q
+      - run: python -m pytest tests/agent tests/application tests/retrieval tests/api tests/persistence tests/evaluation/test_agent_behaviour.py -q
+
+  demo:
+    name: end-to-end demo and behaviour evaluation
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install -r requirements-api.txt
+      - name: run the whole agent session
+        run: python scripts/demo/run_agent_demo.py
+      - name: measure the behaviour of the agent runtime
+        run: python -m tests.evaluation.agent_behaviour_runner --out reports/agent-runtime-evaluation.md
+      - uses: actions/upload-artifact@v4
+        with:
+          name: agent-runtime-evaluation
+          path: reports/agent-runtime-evaluation.md
 
   legacy:
     name: legacy offline gate
