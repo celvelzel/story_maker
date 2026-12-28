@@ -1,15 +1,13 @@
-"""The demo reads the repository's own environment file.
+"""The demo reads the environment file through the shared reader.
 
-The platform reads the process environment.  A developer who keeps the
-settings in the repository's `.env` would otherwise have to export them
-before every run, so the demo reads that file -- and an exported
-variable still wins over the file.
+The reader itself is owned by ``src/utils/env_file.py`` and is tested
+there.  What matters here is that the demo does not carry a second
+copy of it, because two copies drift apart.
 """
 import importlib.util
-import os
 from pathlib import Path
 
-import pytest
+from src.utils import env_file
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -23,44 +21,6 @@ def _load_module():
     return module
 
 
-@pytest.fixture
-def module():
-    return _load_module()
-
-
-def test_a_missing_file_is_not_an_error(module, tmp_path, monkeypatch):
-    monkeypatch.delenv("DEMO_PROBE", raising=False)
-    assert module.load_env_file(tmp_path / "absent.env") == 0
-    assert "DEMO_PROBE" not in os.environ
-
-
-def test_the_file_fills_the_environment(module, tmp_path, monkeypatch):
-    monkeypatch.delenv("DEMO_PROBE", raising=False)
-    path = tmp_path / ".env"
-    path.write_text("# a comment\nDEMO_PROBE=from-file\n", encoding="utf-8")
-    assert module.load_env_file(path) == 1
-    assert os.environ["DEMO_PROBE"] == "from-file"
-
-
-def test_an_exported_variable_wins_over_the_file(module, tmp_path, monkeypatch):
-    monkeypatch.setenv("DEMO_PROBE", "from-shell")
-    path = tmp_path / ".env"
-    path.write_text("DEMO_PROBE=from-file\n", encoding="utf-8")
-    module.load_env_file(path)
-    assert os.environ["DEMO_PROBE"] == "from-shell"
-
-
-def test_quotes_and_blank_lines_are_handled(module, tmp_path, monkeypatch):
-    monkeypatch.delenv("DEMO_PROBE", raising=False)
-    path = tmp_path / ".env"
-    path.write_text("\n\nDEMO_PROBE=\"quoted value\"\nnot a setting\n", encoding="utf-8")
-    module.load_env_file(path)
-    assert os.environ["DEMO_PROBE"] == "quoted value"
-
-
-def test_the_file_is_read_with_its_byte_order_mark_stripped(module, tmp_path, monkeypatch):
-    monkeypatch.delenv("DEMO_PROBE", raising=False)
-    path = tmp_path / ".env"
-    path.write_bytes("DEMO_PROBE=from-file\n".encode("utf-8-sig"))
-    module.load_env_file(path)
-    assert os.environ["DEMO_PROBE"] == "from-file"
+def test_the_demo_uses_the_shared_reader():
+    module = _load_module()
+    assert module.load_env_file is env_file.load_env_file
