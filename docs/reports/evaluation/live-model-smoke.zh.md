@@ -100,7 +100,9 @@ python -m tests.evaluation.agent_live_canary
 - 模型**仍然会用** `check_story_consistency`，改写后的工具描述没有让它不再选这个工具。
 - 这次它调这个工具的整段回合只花了 23.14 秒；改动前，仅这个检查一次就要约 8.2 秒。
 
-复现命令同上（先导出三个环境变量，再 `python -m tests.evaluation.agent_live_canary`）。
+复现命令同上（`python -m tests.evaluation.agent_live_canary`）。观测脚本现在和 API 服务一样
+读仓库根目录的 `.env`，所以不需要再手工导出那三个变量；导出的变量仍然优先。
+
 这仍然**是一次观测**：换模型或换提供方，结果可能不同。
 
 ## 这个观测不测什么
