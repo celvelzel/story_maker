@@ -82,11 +82,21 @@ class WorldStateGateway:
         if not candidate_story.strip() or len(candidate_story) > 20_000:
             raise ValueError("candidate_story must contain 1-20000 characters")
         snapshot = self.snapshot()
-        conflicts = ConflictDetector(self._kg).check_all(candidate_story)
+        # The Agent's consistency tool is a bounded, local read.  It runs
+        # the deterministic layers only: the LLM layer would send the
+        # story to another provider, which is a different client with a
+        # different configuration, and it would turn a cheap read into a
+        # network call inside a tool that has its own timeout.
+        conflicts = ConflictDetector(self._kg).check_all(candidate_story, include_llm=False)
         # Defensive invariant: a read-only check cannot mutate the graph.
         if self.snapshot() != snapshot:
             raise RuntimeError("consistency check mutated world state")
-        return {"world_version": self._version, "conflicts": conflicts, "count": len(conflicts)}
+        return {
+            "world_version": self._version,
+            "conflicts": conflicts,
+            "count": len(conflicts),
+            "checked_layers": ["rule", "temporal"],
+        }
 
     def apply_operations(self, operations: List[Dict[str, Any]], *, expected_version: int) -> Dict[str, Any]:
         if expected_version != self._version:

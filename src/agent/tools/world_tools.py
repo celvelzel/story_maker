@@ -100,6 +100,11 @@ def _invalid(message: str) -> ToolResult:
 def default_world_tools() -> list[ToolDefinition]:
     return [
         ToolDefinition("query_world_state", "Read current dynamic story world state.", QueryWorldStateArgs, query_world_state),
-        ToolDefinition("check_story_consistency", "Check candidate story text without changing world state.", CheckConsistencyArgs, check_story_consistency),
+        ToolDefinition(
+            "check_story_consistency",
+            "Check candidate story text for rule and timeline contradictions without changing world state.",
+            CheckConsistencyArgs,
+            check_story_consistency,
+        ),
         ToolDefinition("update_world_state", "Propose a constrained world-state update; confirmation is required.", UpdateWorldStateArgs, update_world_state, risk_level="write", requires_confirmation=True),
     ]

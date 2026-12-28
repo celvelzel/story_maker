@@ -60,7 +60,7 @@ class ConflictDetector:
         self.deferred_conflicts: List[Dict[str, str]] = []
 
     # ── public entry point ────────────────────────────────
-    def check_all(self, new_text: str = "") -> List[Dict[str, str]]:
+    def check_all(self, new_text: str = "", *, include_llm: bool = True) -> List[Dict[str, str]]:
         """执行所有检测层，返回冲突字典列表。
 
         综合使用规则检测、时间检测和 LLM 检测。
@@ -68,6 +68,8 @@ class ConflictDetector:
 
         参数：
             new_text: 新生成的故事文本（用于 LLM 检测，可选）
+            include_llm: 是否执行 LLM 检测层。默认开启，保持故事主流程的行为不变；
+                关掉它时只剩确定性的规则层和时间层，不发任何网络请求。
 
         返回：
             List[Dict[str, str]]: 冲突列表，可能为空
@@ -76,7 +78,7 @@ class ConflictDetector:
         conflicts.extend(self._rule_based_check())  # 规则层检测
         conflicts.extend(self._temporal_check())   # 时间层检测
         self.deferred_conflicts = []
-        if new_text:
+        if new_text and include_llm:
             llm_conflicts = self._llm_check(new_text)
             accepted, deferred = self._partition_llm_conflicts(llm_conflicts)
             conflicts.extend(accepted)
