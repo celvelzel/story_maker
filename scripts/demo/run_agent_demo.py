@@ -172,7 +172,11 @@ def main() -> int:
     parser.add_argument("--mode", choices=("scripted", "live"), default="scripted", help="scripted runs offline, live uses the configured model")
     parser.add_argument("--message", default="I enter the ruined hall", help="the message of the live turn")
     parser.add_argument("--genre", default="fantasy", help="the genre of the session")
-    parser.add_argument("--database-url", default="", help="the database to use; empty keeps the demo in memory")
+    parser.add_argument(
+        "--database-url",
+        default="",
+        help="the database to use; empty keeps the demo in memory. A database URL needs a migrated schema",
+    )
     parser.add_argument("--out", default="", help="write the transcript as JSON to this path")
     args = parser.parse_args()
 

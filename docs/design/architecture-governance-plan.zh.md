@@ -298,5 +298,6 @@ B14 结清 T16。KG 对比报告按实际工况展示指标、裁判得分与胜
 
 B15 对齐公共参考和当前配置行为，标记历史混合路由设计，确认根配置继续保留。产品范围和实施安排见[下一步计划](#下一步计划)。
 | B16 回合幂等占位 | 已完成：回合在调用模型前先占住幂等键。重复请求返回 `202` 与持有该请求的 `run_id`，不再触发第二次模型调用；同键不同内容返回 `409 idempotency_conflict`；已完成请求重放快照；明确失败可用同一个键重试；租约过期后下落不明返回 `409 turn_outcome_unknown` 且不自动重跑；未预期错误统一为 `500 internal_error` 信封 | 用例测试 `tests/application/test_turn_reservation.py` 6 例、跨后端契约新增 2 例（含两个并发请求只触发一次模型调用）、API 测试 `tests/api/test_turn_idempotency.py` 4 例；全量离线 448 passed / 13 skipped；无新迁移，两个新字段存在既有 `payload` JSON 内；[回合幂等与占位 ADR](turn-idempotency-contract.md) |
+| B17 评审可复现性 | 已完成：新增端到端演示脚本与离线行为评测，让评审者一条命令看到完整链路，并让运行时行为有可复现的数字 | 演示脚本 `scripts/demo/run_agent_demo.py` 离线跑通建会话→工具→确认→写世界→幂等重放→trace；行为评测 `tests/evaluation/agent_behaviour_runner.py` 10 场景 100% 通过，报告 `docs/reports/evaluation/agent-runtime-evaluation.md` 写明不测什么；门禁测试 `tests/evaluation/test_agent_behaviour.py`；CI 新增 `demo` 作业；亮点清单 `docs/project/agent-project-highlights.zh.md` 逐条对应代码与验证命令；全量离线 450 passed / 13 skipped |
 
 B13–B15 最终验证（2026-12-01）：PostgreSQL 16 空库升级到最新修订通过；真实 PostgreSQL 与 Qdrant 1.12.5 的联合回归为 **452 passed / 1 skipped**，跳过的是可选 fastcoref。架构和评测专项 **35 passed**，两个评测 CLI 均通过帮助入口检查。现场生产库和真实模型质量未在本批重测。
