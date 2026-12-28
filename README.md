@@ -52,11 +52,16 @@ contract, a machine-checked gate and a test behind it.
 | Turns are idempotent | The key is claimed before the model runs, so a duplicate request answers `202` instead of paying for a second call | [turn reservation ADR](docs/design/turn-idempotency-contract.md) |
 | The tool budget is allocated by risk level | Reads and writes have quotas of their own; a spent quota ends the turn with a reason of its own (`tool_budget_exhausted`) instead of borrowing the step reason | [tool budget ADR](docs/design/tool-budget-by-risk-level.md) |
 | Tool calls neither repeat nor overreach | The same read is executed once per run; a write never comes from the cache and clears it; the consistency check runs the local deterministic layers only | [read dedup and local check ADR](docs/design/tool-read-deduplication-and-local-consistency.md) |
+| Budgets are configuration | Steps, the total wait and the reservation lease are environment variables; the defaults are measured, not guessed | [platform contract](docs/api/platform-contract.md) |
+| Behaviour is tested offline | Thirteen scripted scenarios assert which tool ran, whether a human was asked, and why the turn ended | [agent runtime evaluation](docs/reports/evaluation/agent-runtime-evaluation.md) |
+| Prompts are decided by data | Twenty-four real calls compared the runtime prompt against none; the prompt stays off by default | [prompt experiment](docs/reports/evaluation/prompt-experiment.md) |
+| Failures are named | The demo never passes an offline model off as a real one, and unexpected errors use one stable envelope | [live model observation](docs/reports/evaluation/live-model-smoke.zh.md) |
 | Runs are observable | Every run keeps its events and a redacted trace; every tool attempt is audited with its risk level and outcome | [HTTP, SSE and trace contract](docs/api/platform-contract.md) |
 | The architecture is code | Ten gates check dependency direction, framework ownership and "one implementation per meaning" on every build | [architecture gates and launcher](docs/design/architecture-gates-and-launcher.md) |
 
 The [project highlights](docs/project/agent-project-highlights.zh.md) map every claim
-above to the code and the command that verifies it.
+above to the code and the command that verifies it. To read the whole project in one
+pass, start from [the full picture of the project as it stands](docs/project/current-state.zh.md).
 
 ## The numbers as they stand
 
@@ -66,6 +71,8 @@ above to the code and the command that verifies it.
 | Architecture gates | 10 | `python -m pytest tests/architecture -q` |
 | Agent behaviour evaluation | 13 scenarios, 100% pass | `python -m tests.evaluation.agent_behaviour_runner` |
 | Real model observation | 3 models, 4/4 on GLM-5.3 | `python -m tests.evaluation.agent_live_canary` |
+| Prompt comparison experiment | 24 real calls, both variants behave the same | `python -m tests.evaluation.agent_prompt_experiment` |
+| End-to-end demo | one command, offline and deterministic | `python scripts/demo/run_agent_demo.py` |
 | CI jobs | 7 (with real PostgreSQL / Qdrant) | `.github/workflows/ci.yml` |
 | Version | `v0.1.0` | `git tag` |
 

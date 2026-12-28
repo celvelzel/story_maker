@@ -1,6 +1,7 @@
 # StoryWeaver · 一页项目卡
 
 > 面向评审者、面试官和下一位维护者。每一条主张都能在仓库里找到代码位置和验证命令。
+> 完整现状（21 项能力的台账）见[项目现状全景](current-state.zh.md)。
 
 ## 一句话
 
@@ -12,15 +13,16 @@
 Python 3.11+ · FastAPI · Pydantic v2 · SQLAlchemy 2 + Alembic · Qdrant · NetworkX ·
 Streamlit · pytest · GitHub Actions
 
-## 五条能写进简历的句子
+## 六条能写进简历的句子
 
 | # | 句子 | 证据 |
 | --- | --- | --- |
-| 1 | 设计并实现**有限回合的 Agent 运行时**：带步数/超时双预算、六类具名终止原因（`final_answer` / `max_steps` / `unknown_tool` / `invalid_arguments` / `permission_denied` / `tool_timeout`），并按 OpenAI 工具调用协议回传工具结果，使真实模型在第二轮对话中能正确续写。 | `src/agent/runtime.py`、`src/agent/contracts.py::openai_tool_calls`、`tests/agent/test_tool_message_protocol.py` |
+| 1 | 设计并实现**有限回合的 Agent 运行时**：带步数、工具额度（按风险级别）与总时长**三层预算**、十二类具名终止原因（`final_answer` / `max_steps` / `tool_budget_exhausted` / `total_timeout` / `unknown_tool` / `invalid_arguments` / `permission_denied` / `tool_timeout` / `model_error` / `tool_error` / `confirmation_rejected` / `confirmation_expired`），并按 OpenAI 工具调用协议回传工具结果，使真实模型在第二轮对话中能正确续写。 | `src/agent/runtime.py`、`src/agent/contracts.py::openai_tool_calls`、`tests/agent/test_tool_message_protocol.py` |
 | 2 | 设计**回合幂等占位协议**：幂等键在调用模型*之前*被占住，重复提交返回 `202` 且不产生第二次模型调用，同键异内容返回 `409`，进程被杀导致下落不明时返回 `409 turn_outcome_unknown` 而不自动重跑。 | `src/application/sessions.py`、`docs/design/turn-idempotency-contract.md`、`tests/api/test_turn_idempotency.py` |
 | 3 | 建立**机器可执行的架构治理**：10 道门禁把依赖方向、框架归属、跨包私有名、"同一语义只留一份实现"等约定写成 CI 里会失败的测试，离线回归 546 passed / 13 skipped。 | `tests/architecture/architecture_contract.py`、`python -m pytest tests/architecture -q` |
 | 4 | 收敛 Agent 的**工具成本与调用边界**：同一次运行里参数相同的只读工具调用只执行一次并复用结果，写操作永不走缓存且执行后清空缓存；一致性检查被隔离为本地确定性层，把工具里一次约 8.2 秒的网络调用降到毫秒级。 | `src/agent/runtime.py`、`src/engine/world_state_service.py`、`docs/design/tool-read-deduplication-and-local-consistency.md` |
-| 5 | 把**工具预算按风险级别分配**：读调用与写提议各有独立额度，额度用尽时以具名终止原因 `tool_budget_exhausted` 结束而非含糊地报"步数用完"；写额度设为 `0` 即可部署一个不能改动世界的只读 Agent，缺省额度与改造前完全一致。 | `src/agent/runtime.py`、`apps/api/main.py::build_tool_budgets`、`docs/design/tool-budget-by-risk-level.md` |
+| 5 | 用**对照实验决定不做什么**：以 24 次真实调用比较"有运行时提示"与"没有提示"，逐场景看行为正确性完全一致，因此把运行时提示默认关闭、只留显式开关；并把真实模型冒烟做成**观测而非门禁**，明确记录三个模型的行为差异。 | `src/agent/prompt.py`、`tests/evaluation/agent_prompt_experiment.py`、`docs/reports/evaluation/prompt-experiment.md` |
+| 6 | 把**工具预算按风险级别分配**：读调用与写提议各有独立额度，额度用尽时以具名终止原因 `tool_budget_exhausted` 结束而非含糊地报"步数用完"；写额度设为 `0` 即可部署一个不能改动世界的只读 Agent，缺省额度与改造前完全一致。 | `src/agent/runtime.py`、`apps/api/main.py::build_tool_budgets`、`docs/design/tool-budget-by-risk-level.md` |
 
 ## 系统结构
 

@@ -1,5 +1,7 @@
 # StoryWeaver API 参考文档
 
+> **适用链路：** 本文是**原版叙事应用**（Streamlit + `GameEngine`）的模块参考。
+> Agent 平台（FastAPI）的 HTTP / SSE / Trace / 错误码契约见[平台契约](platform-contract.md)，项目全貌见[项目现状全景](../project/current-state.zh.md)。
 > **版本：** 1.2.0  
 > **最后更新：** 2026-04-01  
 > **基础 URL：** `http://localhost:7860`  

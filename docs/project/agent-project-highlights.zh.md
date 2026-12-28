@@ -1,5 +1,7 @@
 # 项目亮点清单：每条主张与验证方式
 
+> 想一次看完整个项目（每项能力、代码位置、验证命令与边界），从[项目现状全景](current-state.zh.md)进。
+
 这份文档面向评审者、面试官和下一位维护者。每一行都写清楚三件事：**做了什么**、
 **代码在哪**、**怎么验证**。凡是还没有验证过的，都写在最后一节，不混在已经兑现的主张里。
 
@@ -8,9 +10,9 @@
 StoryWeaver 是一个带长期世界状态、RAG 设定检索和人工确认闸门的单 Agent 叙事系统。
 它的工程重点不是"能生成故事"，而是**让 Agent 的每一次行为都可审计、可重放、可拒绝**。
 
-## 可以直接写进简历的四条
+## 可以直接写进简历的六条
 
-1. 设计并实现面向叙事任务的**单 Agent 运行时**：有限工具调用循环，带步数、工具次数与超时预算，
+1. 设计并实现面向叙事任务的**单 Agent 运行时**：有限工具调用循环，带步数、按风险级别分配的工具额度与总时长**三层预算**，
    以及一套具名的终止原因（`final_answer` / `max_steps` / `unknown_tool` / `model_error` /
    `tool_timeout` …）；通过 FastAPI + SSE + 脱敏 trace 暴露每一轮运行过程。
 2. 设计**回合级幂等协议**：幂等键在模型调用之前被占用，重复请求返回 `202` 并附带正在运行的
@@ -19,8 +21,8 @@ StoryWeaver 是一个带长期世界状态、RAG 设定检索和人工确认闸�
 3. 把 Agent 的**写权限与世界观词表分离**，所有世界写入都经人工确认、提案哈希校验与乐观版本
    检查；RAG 侧以文档表作为可见性的唯一权威，向量索引只作为投影。
 4. 以**机器可执行的契约治理架构**（10 道门禁：依赖方向、框架归属、唯一实现、游离模块等），
-   并建立离线可复现的 **Agent 行为评测**（12 个场景：工具选择、写策略、步数预算、失败归因、
-   幂等成本、重复读取去重）与一条命令跑通的端到端演示。
+   并建立离线可复现的 **Agent 行为评测**（13 个场景：工具选择、写策略、步数预算、失败归因、
+   幂等成本、重复读取去重、工具额度耗尽）与一条命令跑通的端到端演示。
 5. 收敛 Agent 的**工具成本与调用边界**：同一次运行里参数相同的只读工具调用只执行一次，
    写操作永不走缓存且执行后清空缓存；一致性检查隔离为本地确定性层，
    把工具里一次约 8.2 秒的网络调用降到毫秒级（并写明这是能力削减，不是纯优化）。
@@ -60,7 +62,7 @@ StoryWeaver 是一个带长期世界状态、RAG 设定检索和人工确认闸�
 
 | 主张 | 代码位置 | 验证方式 |
 | --- | --- | --- |
-| 回合是有限循环，结束原因有名字 | `src/agent/runtime.py` | `tests/evaluation/agent_behaviour.py` 的十三个场景；报告 `docs/reports/evaluation/agent-runtime-evaluation.md` |
+| 回合是有限循环，结束原因有名字（十二种） | `src/agent/runtime.py`、`src/agent/contracts.py::TerminationReason` | `tests/evaluation/agent_behaviour_cases.py` 的十三个场景；报告 `docs/reports/evaluation/agent-runtime-evaluation.md` |
 | 同一个只读问题只付一次工具代价 | `src/agent/runtime.py` | `tests/agent/test_read_deduplication.py`；行为评测的 `the_same_read_is_executed_once` 场景 |
 | 读与写各有独立的工具额度，用完时以具名原因结束 | `src/agent/runtime.py`、`apps/api/main.py::build_tool_budgets` | `tests/agent/test_runtime_budget.py`、`tests/api/test_run_budget.py`；[ADR](../design/tool-budget-by-risk-level.md) |
 | Agent 的检查工具不发网络请求 | `src/engine/world_state_service.py`、`src/knowledge_graph/conflict_detector.py` | `tests/engine/test_consistency_layers.py`；[ADR](../design/tool-read-deduplication-and-local-consistency.md) |
@@ -77,6 +79,12 @@ StoryWeaver 是一个带长期世界状态、RAG 设定检索和人工确认闸�
 | 依赖方向、框架归属、唯一实现由门禁守住 | `tests/architecture/architecture_contract.py` | `python -m pytest tests/architecture -q`，CI 每次构建都跑 |
 | 同一份用例契约在三种后端上表现一致 | `src/persistence/repositories.py` | `tests/application/test_backend_contract.py`，CI 的 `postgres` 作业跑真实 PostgreSQL 16 |
 | 整条链路一条命令跑通 | `scripts/demo/run_agent_demo.py` | `python scripts/demo/run_agent_demo.py`；CI 的 `demo` 作业会跑它 |
+| 预算是配置，不是写死的常数 | `apps/api/main.py`、`src/agent/runtime.py` | `tests/agent/test_runtime_budget.py`、`tests/api/test_run_budget.py` |
+| 环境变量只由一个读取器解析 | `src/utils/env_file.py` | `tests/utils/test_env_file.py`；服务进程读 `.env`，测试进程不继承 |
+| 提示词默认不给，用对照实验决定 | `src/agent/prompt.py` | `python -m tests.evaluation.agent_prompt_experiment`（24 次真实调用）；报告 `docs/reports/evaluation/prompt-experiment.md` |
+| 真实模型的行为被观测，差异被记录 | `tests/evaluation/agent_live_canary.py` | `python -m tests.evaluation.agent_live_canary`（3 个模型）；报告 `docs/reports/evaluation/live-model-smoke.zh.md` |
+| 演示不会把离线模型伪装成真实模型 | `scripts/demo/run_agent_demo.py`、`src/agent/runtime.py` | `tests/api/test_live_model_contract.py` |
+| 知识图谱有结构化视图 | `src/knowledge_graph/visualizer.py` | `tests/kg/test_visualizer.py` |
 
 ## 工程规模
 

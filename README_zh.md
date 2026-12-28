@@ -51,10 +51,14 @@ StoryWeaver 是面向本机单人使用的交互式文本冒险项目。用 **St
 | 回合幂等 | 幂等键在调用模型之前就被占住，重复请求返回 `202`，不会花掉第二次模型调用 | [回合幂等与占位 ADR](docs/design/turn-idempotency-contract.md) |
 | 工具预算按风险级别分配 | 读和写各有自己的额度；额度用完时回合以具名原因 `tool_budget_exhausted` 结束，而不是含糊地说"步数用完" | [工具预算与风险级别 ADR](docs/design/tool-budget-by-risk-level.md) |
 | 工具调用不重复、不越界 | 同一个只读问题在一次运行里只执行一次；写工具永不走缓存，且执行后清空缓存；一致性检查只跑本地确定性层 | [只读工具去重与本地一致性检查 ADR](docs/design/tool-read-deduplication-and-local-consistency.md) |
+| 预算是配置而不是常数 | 步数、总等待和占位租约都是环境变量；缺省值是实测出来的，不是猜的 | [平台契约](docs/api/platform-contract.md) |
+| 行为在离线状态下被测 | 十三个脚本化场景断言调了哪个工具、有没有等人确认、回合以什么理由结束 | [Agent 运行时评测](docs/reports/evaluation/agent-runtime-evaluation.md) |
+| 提示词由数据决定 | 二十四次真实调用对照了「有运行时提示」与「没有提示」；提示默认关闭 | [提示词对照实验](docs/reports/evaluation/prompt-experiment.md) |
+| 失败有名有姓 | 演示脚本不会把离线模型伪装成真实模型；未预期错误走同一个稳定信封 | [真实模型观测](docs/reports/evaluation/live-model-smoke.zh.md) |
 | 运行可观测 | 每个 run 留下事件和脱敏 trace，每次工具尝试都有风险等级和结果的审计 | [HTTP、SSE 与 Trace 契约](docs/api/platform-contract.md) |
 | 架构写成代码 | 十道门禁在每次构建时检查依赖方向、框架归属和"同一语义只有一份实现" | [架构门禁与启动入口](docs/design/architecture-gates-and-launcher.md) |
 
-上面每一条主张对应的代码位置和验证命令，见[项目亮点清单](docs/project/agent-project-highlights.zh.md)。
+上面每一条主张对应的代码位置和验证命令，见[项目亮点清单](docs/project/agent-project-highlights.zh.md)。想把整个项目一次看完，从[项目现状全景](docs/project/current-state.zh.md)进。
 
 ## 现在的数字
 
@@ -64,6 +68,8 @@ StoryWeaver 是面向本机单人使用的交互式文本冒险项目。用 **St
 | 架构门禁 | 10 道 | `python -m pytest tests/architecture -q` |
 | Agent 行为评测 | 13 场景，100% 通过 | `python -m tests.evaluation.agent_behaviour_runner` |
 | 真实模型观测 | 3 个模型，GLM-5.3 上 4/4 | `python -m tests.evaluation.agent_live_canary` |
+| 提示词对照实验 | 24 次真实调用，两变体行为一致 | `python -m tests.evaluation.agent_prompt_experiment` |
+| 端到端演示 | 一条命令，离线且确定 | `python scripts/demo/run_agent_demo.py` |
 | CI 作业 | 7 个（含 PostgreSQL / Qdrant 真实后端） | `.github/workflows/ci.yml` |
 | 版本 | `v0.1.0` | `git tag` |
 

@@ -6,6 +6,8 @@ This directory contains technical design documents and architecture specificatio
 
 ### Core Architecture
 
+- [项目现状全景（中文）](../project/current-state.zh.md) — 把这份设计目录里的全部契约翻译成"现在能讲什么、怎么验证"的台账。
+
 - [架构治理实施计划（中文）](architecture-governance-plan.zh.md) — Current dependency and state ownership maps, migration batches, decision log, and verification criteria.
 - [应用用例层 ADR](application-use-cases.md) — HTTP 无关的会话、回合与确认用例，事务边界和错误码契约。
 - [持久化结构契约 ADR](persistence-schema-contract.md) — 幂等键的作用域、ORM 与 Alembic 的结构一致性门禁和收敛迁移。

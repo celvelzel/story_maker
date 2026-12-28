@@ -15,11 +15,15 @@
 | --- | --- | --- |
 | A 修协议 | 完成。工具结果带 assistant `tool_calls` 与 `tool_call_id` 回传 | `src/agent/contracts.py::openai_tool_calls` |
 | B 预算与配置 | 完成。`AGENT_MAX_STEPS` / `AGENT_TOTAL_TIMEOUT_SECONDS` 可配，装配层校验预算 < 租期；模型设置成组解析 | `apps/api/main.py::build_runtime_budget`、`src/utils/api_client.py::resolve_api_target` |
-| C 系统提示 | 完成对照实验后**决定不给**：24 次真实调用，两变体行为完全一致，提示只少调 0.5 次工具但耗时多 35%。留了 `AGENT_RUNTIME_PROMPT` 开关 | [提示契约 ADR](design/agent-runtime-prompt-contract.md) |
-| D 真实模型证据 | 完成。live 模式 fail-closed、真实模型冒烟观测、三模型对照记录 | [真实模型链路观测](reports/evaluation/live-model-smoke.zh.md) |
+| C 系统提示 | 完成对照实验后**决定不给**：24 次真实调用，两变体行为完全一致，提示只少调 0.5 次工具但耗时多 35%。留了 `AGENT_RUNTIME_PROMPT` 开关 | [提示契约 ADR](../design/agent-runtime-prompt-contract.md) |
+| D 真实模型证据 | 完成。live 模式 fail-closed、真实模型冒烟观测、三模型对照记录 | [真实模型链路观测](../reports/evaluation/live-model-smoke.zh.md) |
 | E 简历包装 | 完成。一页项目卡、面试问答、亮点清单、README 门面、MIT LICENSE（Ricky MA） | `docs/project/` |
 | F 工程基线 | 完成。CHANGELOG、CONTRIBUTING、SECURITY、`pyproject.toml` | 仓库根目录 |
-| 追加：工具成本与调用边界 | 完成。同一次运行内只读调用按参数指纹去重；一致性检查隔离为本地确定性层（**能力削减**，已在 ADR 与 CHANGELOG 写明） | [去重与本地一致性检查 ADR](design/tool-read-deduplication-and-local-consistency.md) |
+| 追加：工具预算按风险级别 | 完成。读调用与写提议各有独立额度，额度用完以具名原因 `tool_budget_exhausted` 结束；写额度设为 `0` 即为只读 Agent | [工具预算 ADR](../design/tool-budget-by-risk-level.md) |
+| 追加：`.env` 单一读取器 | 完成。`src/utils/env_file.py` 是全仓唯一实现；服务进程读仓库根目录 `.env`，测试进程不继承开发者的提供方配置 | `src/utils/env_file.py`、`tests/utils/test_env_file.py` |
+| 追加：知识图谱结构化视图 | 完成。`src/knowledge_graph/visualizer.py` 重写并接进界面侧栏 | `tests/kg/test_visualizer.py` |
+| 追加：项目现状全景文档 | 完成。21 项能力台账，每项写明做了什么、为什么、代码位置、验证命令与边界 | `docs/project/current-state.zh.md` |
+| 追加：工具成本与调用边界 | 完成。同一次运行内只读调用按参数指纹去重；一致性检查隔离为本地确定性层（**能力削减**，已在 ADR 与 CHANGELOG 写明） | [去重与本地一致性检查 ADR](../design/tool-read-deduplication-and-local-consistency.md) |
 
 **当前数字（2026-12-28）：** 离线回归 **546 passed / 13 skipped**，架构门禁 **10 道**，
 行为评测 **13 场景 100% 通过**，CI **7 个作业**，Alembic `0006_sqlite_session_keys`，
@@ -28,6 +32,9 @@
 ---
 
 ## 0. 结论先行
+
+> 本节记录的是**写下这份计划时**（2026-12-28 上午）的状态与判断，保留原样作为决策记录。
+> 计划已全部执行完毕，当前状态见 0.b 与 1.4；当前数字见 1.2。
 
 工程底子已经够了：Agent 运行时、回合幂等占位、写权限与人工确认、世界版本、资料可见性单一权威、
 10 道架构门禁、450 条离线测试、10 场景行为评测、6 个 CI 作业、端到端演示脚本，都已存在并有验证命令。
@@ -51,7 +58,7 @@
 
 ## 1. 现状盘点（2026-12-28 实测）
 
-### 1.1 已完成并已推送（`main`，7 个提交，`b33ec74..2d7324b`）
+### 1.1 D05 结清时已完成并已推送（`main`，7 个提交，`b33ec74..2d7324b`）
 
 | 批次 | 内容 | 证据 |
 | --- | --- | --- |
@@ -66,12 +73,15 @@
 
 | 指标 | 数值 | 复现命令 |
 | --- | --- | --- |
-| 离线全量回归 | 450 passed / 13 skipped | `python -m pytest -m "not model and not network" -q` |
+| 离线全量回归 | 546 passed / 13 skipped | `python -m pytest -m "not model and not network" -q` |
 | 架构门禁 | 10 道 | `python -m pytest tests/architecture -q` |
-| 平台门禁 + 行为评测 | 147 passed / 13 skipped | `python -m pytest tests/agent tests/application tests/retrieval tests/api tests/persistence tests/evaluation/test_agent_behaviour.py -q` |
-| 行为评测 | 10 场景 100% 通过，工具选择 100%，写策略 100% | `python -m tests.evaluation.agent_behaviour_runner` |
-| CI 作业 | 6 个（unit / demo / legacy / migration / postgres / qdrant） | `.github/workflows/ci.yml` |
+| 平台门禁 + 行为评测 | 198 passed / 13 skipped | `python -m pytest tests/agent tests/application tests/retrieval tests/api tests/persistence tests/evaluation/test_agent_behaviour.py -q` |
+| 行为评测 | 13 场景 100% 通过，工具选择 100%，写策略 100% | `python -m tests.evaluation.agent_behaviour_runner` |
+| CI 作业 | 7 个（unit / demo / legacy / migration / postgres / qdrant / live-canary） | `.github/workflows/ci.yml` |
 | 数据库迁移 | Alembic `0006_sqlite_session_keys` | `python -m alembic upgrade head` |
+| 真实模型观测 | 3 个模型对照；`auto/glm-5.3-flash` 上 4/4 | `python -m tests.evaluation.agent_live_canary` |
+| 提示词对照实验 | 24 次真实调用，两变体行为一致 | `python -m tests.evaluation.agent_prompt_experiment` |
+| 端到端演示 | 一条命令，离线且确定 | `python scripts/demo/run_agent_demo.py` |
 
 ### 1.3 今天对本地网关的实测结论
 
@@ -80,10 +90,27 @@
 | `chat.completions` 普通对话 | 可用（约 6.5s，含 reasoning tokens） |
 | `tools` + `tool_choice="auto"` | 可用，模型能正确产出函数名与 JSON 参数 |
 | `OpenAICompatibleModel` 适配器 | 可用，与直连 SDK 行为一致 |
-| 平台回合端到端 | **未跑通**：模型连续调用 `query_world_state` / `check_story_consistency`，回合以 `max_steps` 结束（2 步模型调用 + 4 次工具调用），全程没有终答 |
-| 遗留 `llm_client` | 404：`NotFoundError(status=404)`。根因是模型名与 base_url 来自不同变量组 |
+| 平台回合端到端 | **已跑通**（本节记录的是修协议之前的原始观测）：当时模型连续调用 `query_world_state` / `check_story_consistency`，回合以 `max_steps` 结束，全程没有终答。根因是工具结果回传不符合 OpenAI 协议（缺 assistant `tool_calls` 与 `tool_call_id`），**已在阶段 A 修复**；现在是 `auto/glm-5.3-flash` 上 4/4，见 [真实模型链路观测](../reports/evaluation/live-model-smoke.zh.md) |
+| 遗留 `llm_client` | 404：`NotFoundError(status=404)`。根因是模型名与 base_url 来自不同变量组；已在阶段 B 把模型设置改为**成组解析**，地址决定用哪一组，密钥不跨组串 |
 
-### 1.4 事实纠偏（评审指出，避免夸大）
+### 1.4 D05 结清之后又做了什么（`2d7324b..79fb4af`，27 个提交）
+
+| 组 | 内容 | 证据 |
+| --- | --- | --- |
+| 升级计划 | 写下这份计划，并逐条记录执行结果 | 本文档 |
+| 阶段 A 修协议 | 工具结果带 assistant `tool_calls` 与 `tool_call_id` 回传；**真实模型此前无法完成一个回合** | `src/agent/contracts.py::openai_tool_calls`、`tests/agent/test_tool_message_protocol.py` |
+| 阶段 B 预算与配置 | `AGENT_MAX_STEPS` / `AGENT_TOTAL_TIMEOUT_SECONDS` 可配，装配层校验预算 < 租期；模型设置成组解析；live 模式 fail-closed | `apps/api/main.py`、`tests/agent/test_runtime_budget.py`、`tests/utils/test_model_configuration.py` |
+| 阶段 C 系统提示 | 24 次真实调用的对照实验后**决定不给**运行时提示，只留 `AGENT_RUNTIME_PROMPT` 开关 | [提示契约 ADR](../design/agent-runtime-prompt-contract.md) |
+| 阶段 D 真实模型证据 | live 模式拒绝伪装、真实模型冒烟观测、三个模型的行为差异记录 | [真实模型链路观测](../reports/evaluation/live-model-smoke.zh.md) |
+| 阶段 E 简历包装 | 一页项目卡、面试问答、亮点清单、README 门面、MIT LICENSE（Ricky MA） | `docs/project/` |
+| 阶段 F 工程基线 | CHANGELOG、CONTRIBUTING、SECURITY、`pyproject.toml` | 仓库根目录 |
+| 追加：工具成本与调用边界 | 同一次运行内只读调用按参数指纹去重；一致性检查隔离为本地确定性层（**能力削减**，已在 ADR 与 CHANGELOG 写明） | [去重与本地一致性检查 ADR](../design/tool-read-deduplication-and-local-consistency.md) |
+| 追加：工具预算按风险级别 | 读调用与写提议各有独立额度，用完以 `tool_budget_exhausted` 结束 | [工具预算 ADR](../design/tool-budget-by-risk-level.md) |
+| 追加：`.env` 单一读取器 | `src/utils/env_file.py` 是全仓唯一实现 | `tests/utils/test_env_file.py` |
+| 追加：知识图谱结构化视图 | `src/knowledge_graph/visualizer.py` 重写 | `tests/kg/test_visualizer.py` |
+| 追加：项目现状全景文档 | 21 项能力台账 | [项目现状全景](current-state.zh.md) |
+
+### 1.5 事实纠偏（评审指出，避免夸大）
 
 - 工具 schema **已经**通过 `tools` 参数传给模型（`runtime.py:82` 的 `registry.schemas()`）。
   所以"模型不知道有哪些工具"是**错的**；真正缺的是**行为边界**（何时作答、何时停）。

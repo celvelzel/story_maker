@@ -11,7 +11,7 @@ All project documentation is organized in subdirectories by topic.
 | `fixes/` | Bug fix reports and troubleshooting guides |
 | `guides/` | Deployment and usage guides |
 | `reports/` | Evaluation, optimization, and test reports |
-| `project/` | Course project specification PDFs |
+| `project/` | Reviewer and interviewer facing material: current state, project card, highlights, interview notes and the upgrade plan |
 | `final_submit/` | Final report and presentation script (academic submission) |
 
 ---
@@ -55,8 +55,10 @@ All project documentation is organized in subdirectories by topic.
 
 ### 📐 Architecture & Design
 
+- [Current State, in one pass](project/current-state.zh.md) — 项目现状全景：21 项能力的台账，每项带代码位置、验证命令与边界
 - [One Page Project Card](project/agent-project-card.zh.md) — 一页项目卡：定位、简历句、复现命令与已知边界
 - [Project Highlights](project/agent-project-highlights.zh.md) — 每条主张的代码位置与验证方式
+- [Resume Grade Upgrade Plan](project/resume-upgrade-plan.zh.md) — 从"能跑"到"简历级"的批次、验收标准与不做的事
 - [Interview Notes](project/interview-notes.zh.md) — 面试问答：每个设计决策的动机、备选方案与局限
 - [Runtime Prompt Contract](design/agent-runtime-prompt-contract.md) — 运行时提示契约：对照实验的结果与"默认关闭"的决定
 - [Read Deduplication & Local Consistency](design/tool-read-deduplication-and-local-consistency.md) — 只读工具去重与本地一致性检查：运行内按参数指纹去重、Agent 检查不再发网络请求
