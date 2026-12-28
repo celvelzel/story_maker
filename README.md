@@ -2,7 +2,40 @@
 
 **[English](README.md) | [中文](README_zh.md)**
 
+[![CI](https://github.com/celvelzel/story_maker/actions/workflows/ci.yml/badge.svg)](https://github.com/celvelzel/story_maker/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+
 StoryWeaver is an interactive text adventure for local, single-player use. Open **Streamlit** to play a story, or use **FastAPI** to exercise the separate single-agent runtime and inspect its decisions.
+
+```text
+    player / client
+          │
+          ▼
+  ┌────────────────┐   parse requests · map errors · stable error envelope
+  │    apps/api    │   FastAPI
+  └────────────────┘
+          │
+          ▼
+  ┌────────────────┐   sessions · turns · confirmations · transaction boundaries
+  │ src/application│
+  └────────────────┘
+          │
+          ▼
+  ┌────────────────┐   finite loop · tool registry · policy · audit
+  │    src/agent   │
+  └────────────────┘
+          │
+          ▼
+  ┌────────────────┐          ┌────────────────┐
+  │   src/engine   │          │  src/retrieval │
+  │ world (version) │          │  lore (project) │
+  └────────────────┘          └────────────────┘
+          │
+          ▼
+  ┌────────────────┐
+  │ src/persistence│  SQLAlchemy · Alembic · memory / SQLite / PostgreSQL
+  └────────────────┘
+```
 
 ## What this project demonstrates
 
@@ -185,6 +218,7 @@ plainly what it does not measure. See
 
 - [Documentation index](docs/README.md)
 - [One page project card: what it is, what to write, how to reproduce it](docs/project/agent-project-card.zh.md)
+- [Interview notes: the motive, the alternatives and the limits of every decision](docs/project/interview-notes.zh.md)
 - [Project highlights: every claim and how to verify it](docs/project/agent-project-highlights.zh.md)
 - [Agent runtime evaluation](docs/reports/evaluation/agent-runtime-evaluation.md)
 - [Live model smoke observation](docs/reports/evaluation/live-model-smoke.zh.md)

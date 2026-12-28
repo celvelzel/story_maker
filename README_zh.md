@@ -2,7 +2,40 @@
 
 **[English](README.md) | [中文](README_zh.md)**
 
+[![CI](https://github.com/celvelzel/story_maker/actions/workflows/ci.yml/badge.svg)](https://github.com/celvelzel/story_maker/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+
 StoryWeaver 是面向本机单人使用的交互式文本冒险项目。用 **Streamlit** 可以直接玩故事，用 **FastAPI** 可以体验独立的单 Agent 运行时并查看每次运行的记录。
+
+```text
+    玩家 / 客户端
+          │
+          ▼
+  ┌────────────────┐   解析请求 · 映射错误 · 稳定错误信封
+  │    apps/api    │   FastAPI
+  └────────────────┘
+          │
+          ▼
+  ┌────────────────┐   会话 · 回合 · 确认用例 · 事务边界
+  │ src/application│
+  └────────────────┘
+          │
+          ▼
+  ┌────────────────┐   有限循环 · 工具注册表 · 策略 · 审计
+  │    src/agent   │
+  └────────────────┘
+          │
+          ▼
+  ┌────────────────┐          ┌────────────────┐
+  │   src/engine   │          │  src/retrieval │
+  │  世界状态(版本) │          │  资料索引(投影) │
+  └────────────────┘          └────────────────┘
+          │
+          ▼
+  ┌────────────────┐
+  │ src/persistence│  SQLAlchemy · Alembic · 内存 / SQLite / PostgreSQL
+  └────────────────┘
+```
 
 ## 这个项目在证明什么
 
@@ -180,6 +213,7 @@ python -m tests.evaluation.agent_behaviour_runner
 
 - [文档索引](docs/README.md)
 - [一页项目卡：定位、简历句与复现命令](docs/project/agent-project-card.zh.md)
+- [面试问答：每个设计决策的动机、备选方案与局限](docs/project/interview-notes.zh.md)
 - [项目亮点清单：每条主张与验证方式](docs/project/agent-project-highlights.zh.md)
 - [Agent 运行时行为评测](docs/reports/evaluation/agent-runtime-evaluation.md)
 - [真实模型链路观测](docs/reports/evaluation/live-model-smoke.zh.md)

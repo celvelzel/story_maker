@@ -37,6 +37,7 @@ All project documentation is organized in subdirectories by topic.
 ### 🧪 Testing & Evaluation
 
 - [Agent Runtime Evaluation](reports/evaluation/agent-runtime-evaluation.md) — 离线可复现的 Agent 运行时行为评测：工具选择、写权限策略、终止原因与幂等代价
+- [Prompt Comparison Experiment](reports/evaluation/prompt-experiment.md) — 运行时提示的 A/B 对照实验：用数据决定加不加
 - [Live Model Smoke Observation](reports/evaluation/live-model-smoke.zh.md) — 真实模型下的一次链路观测，含三个模型的行为对照
 - [Live Canary](reports/evaluation/live-canary.md) — 真实模型冒烟观测结果（观测，不是门禁）
 - [Automated Test Report](reports/test-results/automated_test_report.md) — NLU/NLG/KG test results
@@ -56,6 +57,8 @@ All project documentation is organized in subdirectories by topic.
 
 - [One Page Project Card](project/agent-project-card.zh.md) — 一页项目卡：定位、简历句、复现命令与已知边界
 - [Project Highlights](project/agent-project-highlights.zh.md) — 每条主张的代码位置与验证方式
+- [Interview Notes](project/interview-notes.zh.md) — 面试问答：每个设计决策的动机、备选方案与局限
+- [Runtime Prompt Contract](design/agent-runtime-prompt-contract.md) — 运行时提示契约：对照实验的结果与"默认关闭"的决定
 
 - [Entity Importance Scoring](design/entity-importance.md)
 - [Hybrid NLG Architecture](design/hybrid-nlg-architecture.md)
