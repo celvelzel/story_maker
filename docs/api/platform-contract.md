@@ -39,6 +39,7 @@
 | `AGENT_MAX_STEPS` | `4` | 1–32 的整数 | 一个回合最多调用模型几次 |
 | `AGENT_TOTAL_TIMEOUT_SECONDS` | `30` | 大于 0 且不超过 600 | 一个回合的模型与工具总预算（秒） |
 | `TURN_RESERVATION_LEASE_SECONDS` | `120` | 大于 0 的数 | 幂等占位的租期（秒） |
+| `AGENT_RUNTIME_PROMPT` | 关闭 | `on` / `true` / `1` / `yes` | 是否给模型运行时提示契约，见[提示契约 ADR](../design/agent-runtime-prompt-contract.md) |
 
 - 非法值会让进程启动失败并说明是哪个变量，不静默退回缺省值。
 - 步数预算是同一个预算的两面：工具调用次数默认跟随步数上限。

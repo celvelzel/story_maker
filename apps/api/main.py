@@ -21,6 +21,7 @@ from fastapi.responses import JSONResponse, StreamingResponse
 
 from src.agent.contracts import ModelResponse
 from src.agent.model import AgentModel, OpenAICompatibleModel
+from src.agent.prompt import RUNTIME_PROMPT_VERSION, build_runtime_prompt
 from src.agent.runtime import AgentRuntime
 from src.agent.tools.lore_tools import lore_tool
 from src.agent.tools.registry import ToolRegistry
@@ -180,6 +181,16 @@ def read_lease_seconds() -> float:
     return value
 
 
+def read_runtime_prompt_enabled() -> bool:
+    """Return whether the runtime prompt contract is given to the model.
+
+    The prompt is off by default.  A comparison on a real model showed
+    it changes no behaviour on the model that was measured, so it stays
+    an explicit choice rather than something every run pays for.
+    """
+    return os.getenv("AGENT_RUNTIME_PROMPT", "").strip().lower() in {"on", "true", "1", "yes"}
+
+
 def build_runtime_budget() -> tuple[int, float]:
     """Return the step and timeout budget the API runs with.
 
@@ -232,12 +243,26 @@ def create_app(
 
     max_steps, total_timeout = build_runtime_budget()
     lease = read_lease_seconds()
+    prompt_enabled = read_runtime_prompt_enabled()
 
     def runtime_factory() -> AgentRuntime:
         definitions = default_world_tools()
         if retriever is not None:
             definitions.append(lore_tool())
-        return AgentRuntime(model, ToolRegistry(definitions), max_steps=max_steps, total_timeout_seconds=total_timeout)
+        registry = ToolRegistry(definitions)
+        system_prompt = None
+        prompt_version = None
+        if prompt_enabled:
+            system_prompt = build_runtime_prompt(registry.schemas(), max_steps=max_steps)
+            prompt_version = RUNTIME_PROMPT_VERSION
+        return AgentRuntime(
+            model,
+            registry,
+            max_steps=max_steps,
+            total_timeout_seconds=total_timeout,
+            system_prompt=system_prompt,
+            prompt_version=prompt_version,
+        )
 
     app.state.uow_factory = uow_factory
     app.state.runtime_factory = runtime_factory

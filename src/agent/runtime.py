@@ -77,6 +77,8 @@ class AgentRuntime:
         max_tool_calls: int | None = None,
         total_timeout_seconds: float = 30.0,
         policy: PolicyContext | None = None,
+        system_prompt: str | None = None,
+        prompt_version: str | None = None,
     ):
         self.model = model
         self.registry = registry
@@ -84,11 +86,19 @@ class AgentRuntime:
         self.max_tool_calls = max_tool_calls if max_tool_calls is not None else max_steps
         self.total_timeout_seconds = total_timeout_seconds
         self.policy = policy or PolicyContext()
+        self.system_prompt = system_prompt
+        self.prompt_version = prompt_version
 
     def run(self, *, session_id: str, user_input: str, tool_context: ToolContext, recent_messages: Sequence[Dict[str, Any]] = ()) -> RuntimeResult:
         run = AgentRun(run_id=tool_context.run_id or str(uuid4()), session_id=session_id, trace_id=tool_context.trace_id or str(uuid4()), max_steps=self.max_steps)
+        run.prompt_version = self.prompt_version
         started = time.monotonic()
-        messages: List[Dict[str, Any]] = list(recent_messages) + [{"role": "user", "content": user_input}]
+        messages: List[Dict[str, Any]] = []
+        if self.system_prompt:
+            # The prompt is a system turn of its own, ahead of the history.
+            messages.append({"role": "system", "content": self.system_prompt})
+        messages.extend(recent_messages)
+        messages.append({"role": "user", "content": user_input})
         outcome = RuntimeResult(run, events=[self._event(run, "run_started")])
         events = outcome.events
         tool_calls_used = 0

@@ -148,6 +148,9 @@ class AgentRun(BaseModel):
     #: keeps the run and gets a new attempt, so the owner of a
     #: reservation can be checked before it is written back.
     attempt_id: Optional[str] = Field(default=None, max_length=64)
+    #: Which version of the runtime prompt contract the run was given.
+    #: Runs made before the prompt existed carry none.
+    prompt_version: Optional[str] = Field(default=None, max_length=40)
     response_payload: Dict[str, Any] = Field(default_factory=dict)
     started_at: datetime = Field(default_factory=utc_now)
     deadline_at: Optional[datetime] = None
