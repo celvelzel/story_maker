@@ -1,4 +1,4 @@
-﻿"""Compare a run with the runtime prompt against one without it.
+"""Compare a run with the runtime prompt against one without it.
 
 The runtime already tells the model which tools it has.  What it did
 not tell the model was when to stop asking.  This experiment measures

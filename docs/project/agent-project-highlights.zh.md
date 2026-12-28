@@ -74,12 +74,13 @@ StoryWeaver 是一个带长期世界状态、RAG 设定检索和人工确认闸�
 
 | 指标 | 数值 | 怎么来的 |
 | --- | --- | --- |
-| 离线回归 | 488 passed / 13 skipped | `python -m pytest -m "not model and not network" -q`；跳过的是需要真实 PostgreSQL、Qdrant 和可选 fastcoref 的用例 |
+| 离线回归 | 501 passed / 13 skipped | `python -m pytest -m "not model and not network" -q`；跳过的是需要真实 PostgreSQL、Qdrant 和可选 fastcoref 的用例 |
 | 架构门禁 | 10 道 | `python -m pytest tests/architecture -q`：依赖方向、框架归属、跨包私有名、唯一实现、游离模块、嵌套检出 |
 | 行为评测 | 11 个场景，100% 通过 | `python -m tests.evaluation.agent_behaviour_runner` |
 | CI 作业 | 7 个 | 轻量平台门禁、端到端演示与行为评测、传统游戏门禁、迁移、真实 PostgreSQL、真实 Qdrant、手动触发的真实模型冒烟 |
 | 数据库 | Alembic 到 `0006_sqlite_session_keys` | 空库迁移、带数据升级、旧幂等约束收敛，各有回归用例 |
 | 真实模型观测 | 3 个模型、4 个场景 | `python -m tests.evaluation.agent_live_canary`；观测不是门禁，见[真实模型链路观测](../reports/evaluation/live-model-smoke.zh.md) |
+| 提示词对照实验 | 24 次真实调用，两变体行为一致 | `python -m tests.evaluation.agent_prompt_experiment`；提示默认关闭，见[提示契约 ADR](../design/agent-runtime-prompt-contract.md) |
 
 数字来自 2026-12-28 的一次完整本地运行；CI 的作业与命令见 `.github/workflows/ci.yml`。
 

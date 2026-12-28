@@ -18,7 +18,7 @@ Streamlit · pytest · GitHub Actions
 | --- | --- | --- |
 | 1 | 设计并实现**有限回合的 Agent 运行时**：带步数/超时双预算、六类具名终止原因（`final_answer` / `max_steps` / `unknown_tool` / `invalid_arguments` / `permission_denied` / `tool_timeout`），并按 OpenAI 工具调用协议回传工具结果，使真实模型在第二轮对话中能正确续写。 | `src/agent/runtime.py`、`src/agent/contracts.py::openai_tool_calls`、`tests/agent/test_tool_message_protocol.py` |
 | 2 | 设计**回合幂等占位协议**：幂等键在调用模型*之前*被占住，重复提交返回 `202` 且不产生第二次模型调用，同键异内容返回 `409`，进程被杀导致下落不明时返回 `409 turn_outcome_unknown` 而不自动重跑。 | `src/application/sessions.py`、`docs/design/turn-idempotency-contract.md`、`tests/api/test_turn_idempotency.py` |
-| 3 | 建立**机器可执行的架构治理**：10 道门禁把依赖方向、框架归属、跨包私有名、"同一语义只留一份实现"等约定写成 CI 里会失败的测试，离线回归 488 passed / 13 skipped。 | `tests/architecture/architecture_contract.py`、`python -m pytest tests/architecture -q` |
+| 3 | 建立**机器可执行的架构治理**：10 道门禁把依赖方向、框架归属、跨包私有名、"同一语义只留一份实现"等约定写成 CI 里会失败的测试，离线回归 501 passed / 13 skipped。 | `tests/architecture/architecture_contract.py`、`python -m pytest tests/architecture -q` |
 
 ## 系统结构
 
@@ -84,10 +84,11 @@ python -m tests.evaluation.agent_live_canary                # 真实模型冒烟
 
 | 指标 | 数值 | 复现命令 |
 | --- | --- | --- |
-| 离线回归 | 488 passed / 13 skipped | `python -m pytest -m "not model and not network" -q` |
+| 离线回归 | 501 passed / 13 skipped | `python -m pytest -m "not model and not network" -q` |
 | 架构门禁 | 10 道 | `python -m pytest tests/architecture -q` |
 | Agent 行为评测 | 11 场景，100% 通过 | `python -m tests.evaluation.agent_behaviour_runner` |
 | 真实模型观测 | 3 个模型，GLM-5.3 上 4/4 | `python -m tests.evaluation.agent_live_canary` |
+| 提示词对照实验 | 24 次真实调用，两变体行为一致 | `python -m tests.evaluation.agent_prompt_experiment` |
 | CI 作业 | 7 个（含 PostgreSQL / Qdrant 真实后端） | `.github/workflows/ci.yml` |
 | 数据库迁移 | Alembic 到 `0006_sqlite_session_keys` | `python -m alembic upgrade head` |
 
@@ -100,6 +101,7 @@ python -m tests.evaluation.agent_live_canary                # 真实模型冒烟
 - **行为评测不测语言质量。** 脚本化模型不会写故事，所以它对文笔、连贯性没有任何结论。
 - **历史 MiMo 质量报告不代表当前模型。** 那是旧链路的实验结果。
 - **真实模型观测不是门禁。** 它是一次观测，换模型结果就变。
+- **提示词默认不给。** 对照实验显示它没有改变任何一次行为结果，所以留了开关而没有默认开启。
 
 ## 已知边界
 

@@ -1,4 +1,4 @@
-﻿"""The runtime contract the Agent is given before it starts.
+"""The runtime contract the Agent is given before it starts.
 
 The prompt says how the Agent is expected to behave; it does not say
 what the world looks like.  World rules stay in the tool schemas and in

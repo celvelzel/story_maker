@@ -1,4 +1,4 @@
-﻿"""The runtime prompt describes the behaviour, not the permissions.
+"""The runtime prompt describes the behaviour, not the permissions.
 
 The prompt may tell the model when to stop asking and that a write
 waits for a person.  It may not decide what the model is allowed to
