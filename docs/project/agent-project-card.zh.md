@@ -12,14 +12,15 @@
 Python 3.11+ · FastAPI · Pydantic v2 · SQLAlchemy 2 + Alembic · Qdrant · NetworkX ·
 Streamlit · pytest · GitHub Actions
 
-## 四条能写进简历的句子
+## 五条能写进简历的句子
 
 | # | 句子 | 证据 |
 | --- | --- | --- |
 | 1 | 设计并实现**有限回合的 Agent 运行时**：带步数/超时双预算、六类具名终止原因（`final_answer` / `max_steps` / `unknown_tool` / `invalid_arguments` / `permission_denied` / `tool_timeout`），并按 OpenAI 工具调用协议回传工具结果，使真实模型在第二轮对话中能正确续写。 | `src/agent/runtime.py`、`src/agent/contracts.py::openai_tool_calls`、`tests/agent/test_tool_message_protocol.py` |
 | 2 | 设计**回合幂等占位协议**：幂等键在调用模型*之前*被占住，重复提交返回 `202` 且不产生第二次模型调用，同键异内容返回 `409`，进程被杀导致下落不明时返回 `409 turn_outcome_unknown` 而不自动重跑。 | `src/application/sessions.py`、`docs/design/turn-idempotency-contract.md`、`tests/api/test_turn_idempotency.py` |
-| 3 | 建立**机器可执行的架构治理**：10 道门禁把依赖方向、框架归属、跨包私有名、"同一语义只留一份实现"等约定写成 CI 里会失败的测试，离线回归 529 passed / 13 skipped。 | `tests/architecture/architecture_contract.py`、`python -m pytest tests/architecture -q` |
+| 3 | 建立**机器可执行的架构治理**：10 道门禁把依赖方向、框架归属、跨包私有名、"同一语义只留一份实现"等约定写成 CI 里会失败的测试，离线回归 546 passed / 13 skipped。 | `tests/architecture/architecture_contract.py`、`python -m pytest tests/architecture -q` |
 | 4 | 收敛 Agent 的**工具成本与调用边界**：同一次运行里参数相同的只读工具调用只执行一次并复用结果，写操作永不走缓存且执行后清空缓存；一致性检查被隔离为本地确定性层，把工具里一次约 8.2 秒的网络调用降到毫秒级。 | `src/agent/runtime.py`、`src/engine/world_state_service.py`、`docs/design/tool-read-deduplication-and-local-consistency.md` |
+| 5 | 把**工具预算按风险级别分配**：读调用与写提议各有独立额度，额度用尽时以具名终止原因 `tool_budget_exhausted` 结束而非含糊地报"步数用完"；写额度设为 `0` 即可部署一个不能改动世界的只读 Agent，缺省额度与改造前完全一致。 | `src/agent/runtime.py`、`apps/api/main.py::build_tool_budgets`、`docs/design/tool-budget-by-risk-level.md` |
 
 ## 系统结构
 
@@ -55,11 +56,12 @@ Streamlit · pytest · GitHub Actions
 
 四层之间只有单向依赖，且这条依赖方向由门禁守着。
 
-## 三条设计决策（详见[项目亮点清单](agent-project-highlights.zh.md)）
+## 四条设计决策（详见[项目亮点清单](agent-project-highlights.zh.md)）
 
 1. **幂等键在调用模型之前占住** —— 重复提交从"两次计费 + 误导性 409"变成"零额外开销 + 明确 202"。
 2. **写权限与世界词表分离** —— 世界能存什么类型，和 Agent 能写什么类型，是两份名单。
 3. **资料可见性只有一个权威** —— 文档表决定什么可见，向量索引只是它的投影。
+4. **工具预算按风险级别分配** —— 读和写各有额度，额度用完时以自己的原因结束，而不是共用一个池子。
 
 ## 一分钟复现
 
@@ -67,7 +69,7 @@ Streamlit · pytest · GitHub Actions
 python -m pip install -r requirements-api.txt
 
 python scripts/demo/run_agent_demo.py                       # 离线端到端演示
-python -m tests.evaluation.agent_behaviour_runner            # 12 场景行为评测
+python -m tests.evaluation.agent_behaviour_runner            # 13 场景行为评测
 python -m pytest tests/architecture -q                      # 10 道架构门禁
 ```
 
@@ -85,9 +87,9 @@ python -m tests.evaluation.agent_live_canary                # 真实模型冒烟
 
 | 指标 | 数值 | 复现命令 |
 | --- | --- | --- |
-| 离线回归 | 529 passed / 13 skipped | `python -m pytest -m "not model and not network" -q` |
+| 离线回归 | 546 passed / 13 skipped | `python -m pytest -m "not model and not network" -q` |
 | 架构门禁 | 10 道 | `python -m pytest tests/architecture -q` |
-| Agent 行为评测 | 12 场景，100% 通过 | `python -m tests.evaluation.agent_behaviour_runner` |
+| Agent 行为评测 | 13 场景，100% 通过 | `python -m tests.evaluation.agent_behaviour_runner` |
 | 真实模型观测 | 3 个模型，GLM-5.3 上 4/4 | `python -m tests.evaluation.agent_live_canary` |
 | 提示词对照实验 | 24 次真实调用，两变体行为一致 | `python -m tests.evaluation.agent_prompt_experiment` |
 | CI 作业 | 7 个（含 PostgreSQL / Qdrant 真实后端） | `.github/workflows/ci.yml` |
@@ -112,3 +114,5 @@ python -m tests.evaluation.agent_live_canary                # 真实模型冒烟
 - 多进程下"下落不明"的判断会依赖进程存活；唯一约束仍保证同一时刻只有一行占位。
 - 工具去重只在一次运行内生效，且只对只读工具生效；跨运行的复用没有做。
 - 写工具当前都会以"等待确认"结束回合，所以"写之后清空缓存"这条目前是防御性代码。
+- 写额度大于 1 目前看不出区别：一次写入提议就会结束回合。额度是为"一回合多个提议"预留的。
+- 仓库里的 `.env` 会被 API 服务读一次，所以要跑离线演示需要先把 `OPENAI_API_KEY` 设成空值。

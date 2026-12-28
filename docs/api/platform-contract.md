@@ -39,12 +39,18 @@
 | `AGENT_MAX_STEPS` | `4` | 1–32 的整数 | 一个回合最多调用模型几次 |
 | `AGENT_TOTAL_TIMEOUT_SECONDS` | `180` | 大于 0 且不超过 600 | 一个回合的模型与工具总预算（秒） |
 | `TURN_RESERVATION_LEASE_SECONDS` | `240` | 大于 0 的数 | 幂等占位的租期（秒） |
+| `AGENT_MAX_READ_TOOL_CALLS` | 与 `AGENT_MAX_STEPS` 相同 | 0–64 的整数 | 一个回合最多调几次只读工具 |
+| `AGENT_MAX_WRITE_PROPOSALS` | `1` | 0–64 的整数 | 一个回合最多产生几个写入提议；`0` 表示只读 Agent |
 | `AGENT_RUNTIME_PROMPT` | 关闭 | `on` / `true` / `1` / `yes` | 是否给模型运行时提示契约，见[提示契约 ADR](../design/agent-runtime-prompt-contract.md) |
 
 - 非法值会让进程启动失败并说明是哪个变量，不静默退回缺省值。
 - 缺省的时间预算是 180 秒而不是更短的数：实测一个带 reasoning 的真实模型跑完一轮要 97 秒
   （三次模型调用），更短的预算会让回合在模型答完之前以 `total_timeout` 结束。
 - 步数预算是同一个预算的两面：工具调用次数默认跟随步数上限。
+- **工具预算按风险级别分开**：读调用和写提议各有自己的额度，额度用完时回合以
+  `tool_budget_exhausted` 结束，与"步数用完"是两回事。读额度默认跟随步数上限，
+  写额度默认是 1，也就是一个回合最多产生一个写入提议。
+  见[工具预算与风险级别 ADR](../design/tool-budget-by-risk-level.md)。
 - **总预算必须短于占位租期**：装配时会校验 `预算 + 15 秒提交余量 < 租期`，不满足就拒绝启动。
   租期在运行途中过期会让同键重复请求被判定为"下落不明"或被新请求接管，从而破坏"只花一次模型调用"的保证。
 - 预算耗尽时，错误会带上实际用掉的步数与上限（例如 `max_steps`，`steps=4`，`max_steps=4`）。

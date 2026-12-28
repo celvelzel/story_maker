@@ -50,11 +50,29 @@ contract, a machine-checked gate and a test behind it.
 | The world has a version | Every write carries the version it was based on; a stale write is refused instead of silently overwriting | [persistence schema contract](docs/design/persistence-schema-contract.md) |
 | Retrieval has one authority | The document table decides what is visible; the vector index is only a projection of it | [lore publication contract](docs/design/lore-publication-contract.md) |
 | Turns are idempotent | The key is claimed before the model runs, so a duplicate request answers `202` instead of paying for a second call | [turn reservation ADR](docs/design/turn-idempotency-contract.md) |
+| The tool budget is allocated by risk level | Reads and writes have quotas of their own; a spent quota ends the turn with a reason of its own (`tool_budget_exhausted`) instead of borrowing the step reason | [tool budget ADR](docs/design/tool-budget-by-risk-level.md) |
+| Tool calls neither repeat nor overreach | The same read is executed once per run; a write never comes from the cache and clears it; the consistency check runs the local deterministic layers only | [read dedup and local check ADR](docs/design/tool-read-deduplication-and-local-consistency.md) |
 | Runs are observable | Every run keeps its events and a redacted trace; every tool attempt is audited with its risk level and outcome | [HTTP, SSE and trace contract](docs/api/platform-contract.md) |
 | The architecture is code | Ten gates check dependency direction, framework ownership and "one implementation per meaning" on every build | [architecture gates and launcher](docs/design/architecture-gates-and-launcher.md) |
 
 The [project highlights](docs/project/agent-project-highlights.zh.md) map every claim
 above to the code and the command that verifies it.
+
+## The numbers as they stand
+
+| Measure | Value | How to reproduce it |
+| --- | --- | --- |
+| Offline regression | 546 passed / 13 skipped | `python -m pytest -m "not model and not network" -q` |
+| Architecture gates | 10 | `python -m pytest tests/architecture -q` |
+| Agent behaviour evaluation | 13 scenarios, 100% pass | `python -m tests.evaluation.agent_behaviour_runner` |
+| Real model observation | 3 models, 4/4 on GLM-5.3 | `python -m tests.evaluation.agent_live_canary` |
+| CI jobs | 7 (with real PostgreSQL / Qdrant) | `.github/workflows/ci.yml` |
+| Version | `v0.1.0` | `git tag` |
+
+The 13 skips are the cases that need a real PostgreSQL, a real Qdrant or
+the optional fastcoref; the matching CI jobs cover them.  The behaviour
+evaluation measures the **runtime**, not the writing: a scripted model
+does not write stories.
 
 ## Run one complete agent session
 
@@ -83,9 +101,10 @@ export OPENAI_API_KEY=<your key>
 export OPENAI_MODEL=auto/glm-5.3-flash
 ```
 
-Those three variables may also live in the `.env` file at the repository root: the demo script reads it,
-and an exported variable wins over the file (an export is a deliberate override).
-`uvicorn` reads the process environment only, so a deployment should inject the variables itself.
+Those three variables may also live in the `.env` file at the repository root:
+the API service, the demo script and the live observation all read it, and an
+exported variable wins over the file (an export is a deliberate override).
+A container or an orchestrated deployment still injects the variables itself.
 
 The live mode **never falls back to the offline demo model**: if the provider cannot be built, it reports the failure instead of pretending the run succeeded.
 
@@ -96,6 +115,8 @@ The run budget is configurable too. The defaults are the ones the platform has a
 | `AGENT_MAX_STEPS` | `4` | How many model calls one turn may make |
 | `AGENT_TOTAL_TIMEOUT_SECONDS` | `180` | The model-and-tool budget of one turn, in seconds |
 | `TURN_RESERVATION_LEASE_SECONDS` | `240` | The idempotency reservation lease, in seconds |
+| `AGENT_MAX_READ_TOOL_CALLS` | the same as `AGENT_MAX_STEPS` | How many read tool calls one turn may make |
+| `AGENT_MAX_WRITE_PROPOSALS` | `1` | How many write proposals one turn may produce; `0` makes the agent a reader |
 
 The total budget has to stay shorter than the lease. The app refuses to start otherwise, because a lease that expires mid-run would break the guarantee that one idempotency key costs one model call. The full contract is in the [platform contract](docs/api/platform-contract.md).
 
@@ -133,7 +154,7 @@ Open [http://127.0.0.1:7860](http://127.0.0.1:7860). Streamlit stores game saves
 
 ## Try the FastAPI demo
 
-Use a Python environment with the lightweight dependencies. Python 3.11 is the CI baseline. For an offline demo, leave `OPENAI_API_KEY`, `DATABASE_URL` and `QDRANT_URL` unset in the shell that starts the API.
+Use a Python environment with the lightweight dependencies. Python 3.11 is the CI baseline. For an offline demo, set `OPENAI_API_KEY` to an empty value (`export OPENAI_API_KEY=`) and leave `DATABASE_URL` and `QDRANT_URL` unset in the shell that starts the API. An empty process variable wins over the file, so a repository that carries an `.env` still runs the demo offline.
 
 ```bash
 python -m pip install -r requirements-api.txt
@@ -148,7 +169,7 @@ Open [Swagger UI](http://127.0.0.1:8000/docs), create a session with `POST /api/
 | `DATABASE_URL` | Store sessions, turns, world snapshots, confirmations and document versions in SQLite or PostgreSQL. |
 | `QDRANT_URL`, optional `QDRANT_COLLECTION` | Enable lore ingestion and search using Qdrant and the built-in deterministic hash embedding. The default collection is `storyweaver_lore`. |
 
-FastAPI reads these values from the process environment. Streamlit reads its settings from the environment and the root `.env` file.
+FastAPI reads these values from the process environment and reads the root `.env` file once at startup (the process environment wins). Streamlit reads its settings from the environment and the root `.env` file.
 
 ### Store API data locally
 
@@ -214,10 +235,11 @@ without a network:
 python -m tests.evaluation.agent_behaviour_runner
 ```
 
-The report lists twelve scenarios -- tool choice, the write policy, the step
+The report lists thirteen scenarios -- tool choice, the write policy, the step
 budget, the failure reasons, the cost of an idempotency key, the protocol
-round trip of a tool result, the same read executed once -- and states
-plainly what it does not measure. See
+round trip of a tool result, the same read executed once, a spent tool quota
+ending the turn with a reason of its own -- and states plainly what it does
+not measure. See
 [the agent runtime evaluation](docs/reports/evaluation/agent-runtime-evaluation.md).
 
 - [Documentation index](docs/README.md)

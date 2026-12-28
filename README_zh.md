@@ -49,10 +49,26 @@ StoryWeaver 是面向本机单人使用的交互式文本冒险项目。用 **St
 | 世界有版本 | 每次写入都带上它依据的世界版本，过期写入被拒绝，而不是默默覆盖 | [持久化结构契约](docs/design/persistence-schema-contract.md) |
 | 检索只有一个权威 | 文档表决定什么可见，向量索引只是它的投影 | [资料发布与可见性契约](docs/design/lore-publication-contract.md) |
 | 回合幂等 | 幂等键在调用模型之前就被占住，重复请求返回 `202`，不会花掉第二次模型调用 | [回合幂等与占位 ADR](docs/design/turn-idempotency-contract.md) |
+| 工具预算按风险级别分配 | 读和写各有自己的额度；额度用完时回合以具名原因 `tool_budget_exhausted` 结束，而不是含糊地说"步数用完" | [工具预算与风险级别 ADR](docs/design/tool-budget-by-risk-level.md) |
+| 工具调用不重复、不越界 | 同一个只读问题在一次运行里只执行一次；写工具永不走缓存，且执行后清空缓存；一致性检查只跑本地确定性层 | [只读工具去重与本地一致性检查 ADR](docs/design/tool-read-deduplication-and-local-consistency.md) |
 | 运行可观测 | 每个 run 留下事件和脱敏 trace，每次工具尝试都有风险等级和结果的审计 | [HTTP、SSE 与 Trace 契约](docs/api/platform-contract.md) |
 | 架构写成代码 | 十道门禁在每次构建时检查依赖方向、框架归属和"同一语义只有一份实现" | [架构门禁与启动入口](docs/design/architecture-gates-and-launcher.md) |
 
 上面每一条主张对应的代码位置和验证命令，见[项目亮点清单](docs/project/agent-project-highlights.zh.md)。
+
+## 现在的数字
+
+| 指标 | 数值 | 怎么复现 |
+| --- | --- | --- |
+| 离线回归 | 546 passed / 13 skipped | `python -m pytest -m "not model and not network" -q` |
+| 架构门禁 | 10 道 | `python -m pytest tests/architecture -q` |
+| Agent 行为评测 | 13 场景，100% 通过 | `python -m tests.evaluation.agent_behaviour_runner` |
+| 真实模型观测 | 3 个模型，GLM-5.3 上 4/4 | `python -m tests.evaluation.agent_live_canary` |
+| CI 作业 | 7 个（含 PostgreSQL / Qdrant 真实后端） | `.github/workflows/ci.yml` |
+| 版本 | `v0.1.0` | `git tag` |
+
+13 个跳过的是需要真实 PostgreSQL、Qdrant 和可选 fastcoref 的用例，CI 里由对应作业覆盖。
+行为评测测的是**运行时行为**，不测语言质量——脚本化模型不会写故事。
 
 ## 一条命令跑完一个 Agent 会话
 
@@ -80,9 +96,8 @@ export OPENAI_API_KEY=<你的密钥>
 export OPENAI_MODEL=auto/glm-5.3-flash
 ```
 
-这三个变量也可以写在仓库根目录的 `.env` 里：演示脚本会读它，
-已经导出的环境变量优先（导出是对文件的显式覆盖）。用 `uvicorn` 直接起服务时
-只读进程环境变量，部署场景请用环境变量或容器编排注入。
+这三个变量也可以写在仓库根目录的 `.env` 里：**API 服务、演示脚本和真实模型观测都读它**，
+已经导出的环境变量优先（导出是对文件的显式覆盖）。容器与编排场景仍然只用进程环境变量。
 
 live 模式**不会退回离线演示模型**：如果提供方建不起来，它会报错退出，而不是伪装成跑通了。
 
@@ -93,6 +108,8 @@ live 模式**不会退回离线演示模型**：如果提供方建不起来，�
 | `AGENT_MAX_STEPS` | `4` | 一个回合最多调用模型几次 |
 | `AGENT_TOTAL_TIMEOUT_SECONDS` | `180` | 一个回合的模型与工具总预算（秒） |
 | `TURN_RESERVATION_LEASE_SECONDS` | `240` | 幂等占位的租期（秒） |
+| `AGENT_MAX_READ_TOOL_CALLS` | 与 `AGENT_MAX_STEPS` 相同 | 一个回合最多调几次只读工具 |
+| `AGENT_MAX_WRITE_PROPOSALS` | `1` | 一个回合最多产生几个写入提议；设成 `0` 就是只读 Agent |
 
 总预算必须短于占位租期，否则装配时直接拒绝启动——租期在运行途中过期会破坏
 "同一个键只花一次模型调用"的保证。完整契约见[平台契约](docs/api/platform-contract.md)。
@@ -132,7 +149,7 @@ python3 -m venv .venv
 
 ## 体验 FastAPI 演示
 
-使用安装了轻量依赖的 Python 环境。CI 使用 Python 3.11。要运行离线演示，请让启动 API 的终端保持 `OPENAI_API_KEY`、`DATABASE_URL` 和 `QDRANT_URL` 未设置。
+使用安装了轻量依赖的 Python 环境。CI 使用 Python 3.11。要运行离线演示，请让启动 API 的终端把 `OPENAI_API_KEY` 设成空值（`export OPENAI_API_KEY=`），并让 `DATABASE_URL` 和 `QDRANT_URL` 未设置。空的进程环境变量优先于 `.env`，所以仓库里放着 `.env` 也不会让演示偷偷跑到真实模型上去。
 
 ```bash
 python -m pip install -r requirements-api.txt
@@ -147,7 +164,7 @@ python -m uvicorn apps.api.main:app --port 8000
 | `DATABASE_URL` | 在 SQLite 或 PostgreSQL 中保存会话、回合、世界快照、确认记录和资料版本。 |
 | `QDRANT_URL`，可选 `QDRANT_COLLECTION` | 启用资料导入和检索。系统用内置的确定性哈希算法生成向量，再存入 Qdrant。默认集合为 `storyweaver_lore`。 |
 
-FastAPI 从进程环境变量读取这些配置。Streamlit 从环境变量和仓库根目录的 `.env` 读取设置。
+FastAPI 从进程环境变量读取这些配置，并在启动时读一次仓库根目录的 `.env`（进程环境优先）。Streamlit 从环境变量和仓库根目录的 `.env` 读取设置。
 
 ### 将 API 数据保存到本地
 
@@ -212,8 +229,8 @@ Agent 运行时自己的行为单独评测，离线、不依赖网络：
 python -m tests.evaluation.agent_behaviour_runner
 ```
 
-报告列出十二个场景——工具选择、写权限策略、步数预算、失败原因、幂等键的代价、工具结果的协议回传、
-重复的只读查询只执行一次——并写明它不测什么。
+报告列出十三个场景——工具选择、写权限策略、步数预算、失败原因、幂等键的代价、工具结果的协议回传、
+重复的只读查询只执行一次、工具额度用完时以具名原因结束——并写明它不测什么。
 见[Agent 运行时行为评测](docs/reports/evaluation/agent-runtime-evaluation.md)。
 
 - [文档索引](docs/README.md)
