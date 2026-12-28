@@ -6,8 +6,8 @@ never on a web framework.
 """
 
 from .confirmations import ConfirmationOutcome, ConfirmationService
-from .errors import ApplicationError
-from .sessions import RunTrace, SessionService, SessionSummary, TurnPayload
+from .errors import ApplicationError, TurnInProgress
+from .sessions import RunTrace, SessionService, SessionSummary, TurnPayload, turn_fingerprint
 
 __all__ = [
     "ApplicationError",
@@ -17,4 +17,6 @@ __all__ = [
     "SessionService",
     "SessionSummary",
     "TurnPayload",
+    "TurnInProgress",
+    "turn_fingerprint",
 ]

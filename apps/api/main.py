@@ -25,7 +25,7 @@ from src.agent.runtime import AgentRuntime
 from src.agent.tools.lore_tools import lore_tool
 from src.agent.tools.registry import ToolRegistry
 from src.agent.tools.world_tools import default_world_tools
-from src.application import ApplicationError, ConfirmationService, SessionService
+from src.application import ApplicationError, ConfirmationService, SessionService, TurnInProgress
 from src.persistence.db import create_database_engine
 from src.persistence.models import Base
 from src.persistence.repositories import SqlAlchemyUnitOfWork, create_in_memory_uow_factory
@@ -35,7 +35,15 @@ from src.retrieval.publication import LoreSearchService, PublishedVersions
 from src.retrieval.retriever import LoreRetriever
 from src.utils.failures import safe_reason
 
-from .schemas import ConfirmationResponse, CreateSessionRequest, ErrorBody, SessionResponse, TurnRequest, TurnResponse
+from .schemas import (
+    ConfirmationResponse,
+    CreateSessionRequest,
+    ErrorBody,
+    SessionResponse,
+    TurnAcceptedResponse,
+    TurnRequest,
+    TurnResponse,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -51,6 +59,7 @@ ERROR_STATUS = {
     "confirmation_tampered": 409,
     "world_version_conflict": 409,
     "idempotency_conflict": 409,
+    "turn_outcome_unknown": 409,
     "retrieval_unavailable": 503,
     "invalid_document_metadata": 422,
     "unsupported_media_type": 415,
@@ -58,6 +67,9 @@ ERROR_STATUS = {
     "invalid_retrieval_query": 422,
     "retrieval_failed": 503,
 }
+
+#: Default for the reservation lease.  The environment may raise it.
+DEFAULT_TURN_RESERVATION_LEASE_SECONDS = 120.0
 
 
 class LocalDemoModel:
@@ -136,14 +148,35 @@ def create_app(
     lore_search = LoreSearchService(retriever, PublishedVersions(uow_factory)) if retriever is not None else None
     app.state.lore_search = lore_search
 
-    sessions = SessionService(uow_factory=uow_factory, runtime_factory=runtime_factory, retriever=lore_search)
+    lease = float(os.getenv("TURN_RESERVATION_LEASE_SECONDS", "") or DEFAULT_TURN_RESERVATION_LEASE_SECONDS)
+    sessions = SessionService(
+        uow_factory=uow_factory,
+        runtime_factory=runtime_factory,
+        retriever=lore_search,
+        reservation_lease_seconds=lease,
+    )
     confirmations = ConfirmationService(uow_factory=uow_factory)
+    app.state.sessions = sessions
+    app.state.confirmations = confirmations
 
     @app.exception_handler(ApplicationError)
     async def application_error_handler(request: Request, exc: ApplicationError):
         trace_id = exc.trace_id or _trace_id(request)
         body = ErrorBody(code=exc.code, message=exc.message, trace_id=trace_id)
         return JSONResponse(status_code=ERROR_STATUS.get(exc.code, 400), content=body.model_dump(mode="json"))
+
+    @app.exception_handler(TurnInProgress)
+    async def turn_in_progress_handler(request: Request, exc: TurnInProgress):
+        # The request is not refused: it is already running.  The client
+        # follows the run that holds it instead of paying for a second
+        # model call.
+        trace_id = exc.trace_id or _trace_id(request)
+        body = TurnAcceptedResponse(run_id=exc.run_id, trace_id=trace_id)
+        return JSONResponse(
+            status_code=202,
+            content=body.model_dump(mode="json"),
+            headers={"Retry-After": "1"},
+        )
 
     @app.exception_handler(HTTPException)
     async def http_error_handler(request: Request, exc: HTTPException):
@@ -157,6 +190,15 @@ def create_app(
         details = [{"field": ".".join(str(part) for part in item.get("loc", [])), "reason": item.get("msg", "invalid value")} for item in exc.errors()]
         body = ErrorBody(code="validation_error", message="Request validation failed", trace_id=trace_id, details=details)
         return JSONResponse(status_code=422, content=body.model_dump(mode="json"))
+
+    @app.exception_handler(Exception)
+    async def unexpected_error_handler(request: Request, exc: Exception):
+        # An unexpected failure is reported with the same envelope as the
+        # known ones; the internal reason stays in the log.
+        trace_id = _trace_id(request)
+        logger.error("unhandled error: trace_id=%s reason=%s", trace_id, safe_reason(exc))
+        body = ErrorBody(code="internal_error", message="Internal server error", trace_id=trace_id)
+        return JSONResponse(status_code=500, content=body.model_dump(mode="json"))
 
     @app.get("/health/live")
     async def live():
@@ -231,7 +273,20 @@ def create_app(
             created_at=summary.created_at,
         )
 
-    @app.post("/api/v1/sessions/{session_id}/turns", response_model=TurnResponse)
+    @app.post(
+        "/api/v1/sessions/{session_id}/turns",
+        response_model=TurnResponse,
+        responses={
+            202: {
+                "model": TurnAcceptedResponse,
+                "description": "The same request is already being processed.",
+            },
+            409: {
+                "model": ErrorBody,
+                "description": "The idempotency key was reused with a different content, or the outcome of the previous attempt is unknown.",
+            },
+        },
+    )
     async def submit_turn(session_id: str, payload: TurnRequest, request: Request, idempotency_key: str | None = Header(default=None, alias="Idempotency-Key")):
         outcome = sessions.submit_turn(
             session_id=session_id,

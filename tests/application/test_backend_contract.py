@@ -13,12 +13,12 @@ from typing import Any, Callable, List
 
 import pytest
 
-from src.agent.contracts import ModelResponse, ModelToolCall, RunState
+from src.agent.contracts import AgentRun, ModelResponse, ModelToolCall, RunState
 from src.agent.model import FakeAgentModel
 from src.agent.runtime import AgentRuntime
 from src.agent.tools.registry import ToolRegistry
 from src.agent.tools.world_tools import default_world_tools
-from src.application import ApplicationError, ConfirmationService, SessionService
+from src.application import ApplicationError, ConfirmationService, SessionService, TurnInProgress, turn_fingerprint
 from src.persistence.db import create_database_engine
 from src.persistence.models import Base
 from src.persistence.repositories import InMemoryState, InMemoryUnitOfWork, SqlAlchemyUnitOfWork
@@ -137,40 +137,113 @@ def test_an_idempotent_retry_replays_the_stored_snapshot(backend):
     assert len(model.calls) == 1
 
 
+class _BlockingModel:
+    """A model that holds the call until the test lets it finish."""
+
+    def __init__(self, response: ModelResponse):
+        self.response = response
+        self.calls = 0
+        self.entered = threading.Event()
+        self.release = threading.Event()
+
+    def complete(self, messages, tools=()):
+        self.calls += 1
+        self.entered.set()
+        assert self.release.wait(5)
+        return self.response
+
+
+def test_two_concurrent_requests_with_the_same_key_run_the_model_once(backend):
+    model = _BlockingModel(ModelResponse(content="hello"))
+    sessions = SessionService(
+        uow_factory=backend.uow_factory,
+        runtime_factory=lambda: AgentRuntime(model, ToolRegistry(default_world_tools())),
+    )
+    session = sessions.create_session(genre="fantasy")
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        first = pool.submit(
+            sessions.submit_turn,
+            session_id=session.session_id,
+            message="hi",
+            trace_id="first",
+            idempotency_key="turn-1",
+        )
+        assert model.entered.wait(5)
+        with pytest.raises(TurnInProgress):
+            sessions.submit_turn(
+                session_id=session.session_id,
+                message="hi",
+                trace_id="second",
+                idempotency_key="turn-1",
+            )
+        model.release.set()
+        outcome = first.result(timeout=5)
+
+    assert outcome["text"] == "hello"
+    assert model.calls == 1
+
+
+def test_a_request_with_a_reserved_key_does_not_run_the_model(backend):
+    model, sessions, _ = _platform(backend, [ModelResponse(content="hello")])
+    session = sessions.create_session(genre="fantasy")
+    with backend.uow_factory() as uow:
+        uow.runs.create(
+            AgentRun(
+                run_id="run-in-flight",
+                session_id=session.session_id,
+                trace_id="trace-old",
+                state=RunState.RUNNING,
+                idempotency_key="turn-1",
+                request_fingerprint=turn_fingerprint("hi"),
+                attempt_id="attempt-1",
+            )
+        )
+        uow.commit()
+
+    with pytest.raises(TurnInProgress):
+        sessions.submit_turn(
+            session_id=session.session_id,
+            message="hi",
+            trace_id="second",
+            idempotency_key="turn-1",
+        )
+
+    assert len(model.calls) == 0
+
+
 def test_the_memory_backend_does_not_replay_a_turn_that_will_roll_back():
     state = InMemoryState()
     backend = Backend("memory", lambda: InMemoryUnitOfWork(state))
     model, sessions, _ = _platform(backend, [ModelResponse(content="discarded"), ModelResponse(content="retry")])
     session = sessions.create_session(genre="fantasy")
     commit_started = threading.Event()
-    retry_started = threading.Event()
     allow_rollback = threading.Event()
+    commits = {"count": 0}
 
-    class FailingCommit(InMemoryUnitOfWork):
+    class FailingFinalCommit(InMemoryUnitOfWork):
+        """Fails on the commit that writes the result, not on the reservation."""
+
         def commit(self):
-            commit_started.set()
-            assert allow_rollback.wait(5)
-            raise RuntimeError("commit failed")
+            commits["count"] += 1
+            if commits["count"] == 2:
+                commit_started.set()
+                assert allow_rollback.wait(5)
+                raise RuntimeError("commit failed")
+            return super().commit()
 
-    failing = SessionService(uow_factory=lambda: FailingCommit(state), runtime_factory=sessions.runtime_factory)
-
-    def retry():
-        retry_started.set()
-        return sessions.submit_turn(session_id=session.session_id, message="hello", trace_id="retry", idempotency_key="turn")
+    failing = SessionService(uow_factory=lambda: FailingFinalCommit(state), runtime_factory=sessions.runtime_factory)
 
     with ThreadPoolExecutor(max_workers=2) as pool:
         first = pool.submit(failing.submit_turn, session_id=session.session_id, message="hello", trace_id="first", idempotency_key="turn")
         try:
             assert commit_started.wait(5)
-            second = pool.submit(retry)
-            assert retry_started.wait(5)
-            with pytest.raises(TimeoutError):
-                second.result(timeout=0.1)
         finally:
             allow_rollback.set()
         with pytest.raises(RuntimeError, match="commit failed"):
             first.result(timeout=5)
-        outcome = second.result(timeout=5)
+        # The failed attempt is known, so the same key may run again.
+        outcome = sessions.submit_turn(session_id=session.session_id, message="hello", trace_id="retry", idempotency_key="turn")
 
     assert outcome["text"] == "retry"
     assert len(model.calls) == 2

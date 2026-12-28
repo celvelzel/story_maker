@@ -47,6 +47,20 @@ class TurnResponse(BaseModel):
     tool_results: List[Dict[str, Any]] = Field(default_factory=list)
 
 
+class TurnAcceptedResponse(BaseModel):
+    """The answer to a request that is already being processed.
+
+    The client gets the run that holds the request and waits for it
+    instead of starting a second one.
+    """
+
+    run_id: str
+    trace_id: str
+    status: str = "in_progress"
+    state: str = "running"
+    message: str = "The request is already being processed"
+
+
 class ConfirmationResponse(BaseModel):
     confirmation_id: str
     status: str

@@ -17,3 +17,19 @@ class ApplicationError(Exception):
         self.code = code
         self.message = message
         self.trace_id = trace_id
+
+
+class TurnInProgress(ApplicationError):
+    """The same turn request is already being processed.
+
+    The caller must not start a second model call.  The run that holds
+    the request is named, so the client can follow it instead.
+    """
+
+    def __init__(self, *, run_id: str, trace_id: Optional[str] = None):
+        super().__init__(
+            "turn_in_progress",
+            "The request is already being processed",
+            trace_id=trace_id,
+        )
+        self.run_id = run_id

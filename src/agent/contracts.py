@@ -121,6 +121,15 @@ class AgentRun(BaseModel):
     step_count: int = Field(default=0, ge=0)
     max_steps: int = Field(default=4, ge=1, le=100)
     idempotency_key: Optional[str] = Field(default=None, min_length=1, max_length=200)
+    #: Digest of the request this run answers.  It binds an idempotency
+    #: key to its content, so the same key with different content is
+    #: refused instead of replayed.  Runs stored before the field existed
+    #: carry no digest and are replayed as they are.
+    request_fingerprint: Optional[str] = Field(default=None, max_length=64)
+    #: Identity of one attempt on the run.  A retry of a failed turn
+    #: keeps the run and gets a new attempt, so the owner of a
+    #: reservation can be checked before it is written back.
+    attempt_id: Optional[str] = Field(default=None, max_length=64)
     response_payload: Dict[str, Any] = Field(default_factory=dict)
     started_at: datetime = Field(default_factory=utc_now)
     deadline_at: Optional[datetime] = None
