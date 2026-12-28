@@ -23,6 +23,7 @@ from typing import Any, Dict, List, Tuple
 
 from apps.api.main import create_app, model_is_live
 from src.agent.contracts import TerminationReason
+from src.utils.env_file import load_env_file, project_env_file
 
 
 DEFAULT_REPORT_PATH = Path("docs/reports/evaluation/live-canary.md")
@@ -254,6 +255,10 @@ def main() -> int:
     parser.add_argument("--json", default="", help="where the raw observation is written")
     args = parser.parse_args()
 
+    # The observation talks to the configured provider, so it reads the
+    # repository's environment file the way the service does.  An
+    # exported variable still wins over the file.
+    load_env_file(project_env_file())
     model_name = os.getenv("OPENAI_MODEL", "").strip() or "the configured default"
     observations = run_live_scenarios()
     report = render_report(observations, model_name)

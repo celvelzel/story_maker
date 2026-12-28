@@ -31,37 +31,7 @@ from fastapi.testclient import TestClient
 from apps.api.main import create_app, model_is_live
 from src.agent.contracts import ModelResponse, ModelToolCall
 from src.agent.model import FakeAgentModel
-
-
-#: The repository's own environment file.  The platform reads the
-#: process environment, so a developer who keeps the settings in this
-#: file would otherwise have to export them by hand before every run.
-ENV_FILE = Path(__file__).resolve().parents[2] / ".env"
-
-
-def load_env_file(path: Path = ENV_FILE) -> int:
-    """Put the settings of the environment file into the process environment.
-
-    The process environment wins: an exported variable is a deliberate
-    override of the file.  Only the settings the platform reads are
-    taken, and a malformed line is skipped rather than stopping the
-    demo.
-    """
-    if not path.exists():
-        return 0
-    loaded = 0
-    for line in path.read_text(encoding="utf-8-sig").splitlines():
-        stripped = line.strip()
-        if not stripped or stripped.startswith("#") or "=" not in stripped:
-            continue
-        name, _, value = stripped.partition("=")
-        name = name.strip()
-        value = value.strip().strip("'").strip('"')
-        if not name or name in os.environ:
-            continue
-        os.environ[name] = value
-        loaded += 1
-    return loaded
+from src.utils.env_file import load_env_file
 
 
 #: The write the scripted agent proposes in its first turn.
