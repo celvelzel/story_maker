@@ -17,11 +17,80 @@ OpenAI API 单例封装器模块。支持混合模式（hybrid）：
 import json
 import logging
 import time
+from dataclasses import dataclass
 from typing import Any, Dict, List, Optional, Tuple
 
 from src.utils.failures import safe_reason
 
 logger = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True)
+class ResolvedModelTarget:
+    """One provider the client talks to, with the settings that belong to it.
+
+    The address, the credential and the model name have to describe the
+    same provider.  Mixing them -- an address from one group with a
+    model name from another -- makes the provider answer 404 for a model
+    it does not have, and the error does not say which setting is
+    wrong.  A target is therefore resolved as one group.
+    """
+
+    group: str
+    base_url: str
+    api_key: str
+    model: str
+
+
+def resolve_api_target(settings: Any) -> ResolvedModelTarget:
+    """Return the provider the api client talks to.
+
+    The Mimo group is the one in use when the environment configures it
+    at all: a Mimo address or a Mimo credential means the deployment
+    wants the Mimo provider.  Otherwise the OpenAI group is in use.
+
+    Within the group in use, the address, the credential and the model
+    name belong together.  A setting from the group that is not in use
+    is never borrowed, so pointing ``OPENAI_BASE_URL`` at a gateway also
+    means that gateway is asked for ``OPENAI_MODEL``.
+
+    The one thing that crosses over is the address, and only when the
+    group in use has none of its own: a Mimo credential with no Mimo
+    address still needs somewhere to go.  A credential never crosses
+    over, because a credential sent to the wrong address is a leak.
+    """
+    mimo_key = (getattr(settings, "MIMO_API_KEY", "") or "").strip()
+    mimo_base_url = (getattr(settings, "MIMO_BASE_URL", "") or "").strip()
+    openai_key = (getattr(settings, "OPENAI_API_KEY", "") or "").strip()
+    openai_base_url = (getattr(settings, "OPENAI_BASE_URL", "") or "").strip()
+
+    if mimo_base_url or mimo_key:
+        # The Mimo group is in use.
+        model = (getattr(settings, "MIMO_MODEL", "") or "").strip()
+        if mimo_base_url:
+            return ResolvedModelTarget(
+                group="mimo",
+                base_url=mimo_base_url,
+                api_key=mimo_key,
+                model=model or (getattr(settings, "OPENAI_MODEL", "") or "").strip(),
+            )
+        # No Mimo address: the address may come from the other group,
+        # but the credential may not.
+        return ResolvedModelTarget(
+            group="mimo",
+            base_url=openai_base_url,
+            api_key=mimo_key,
+            model=model,
+        )
+
+    # The OpenAI group is in use.
+    return ResolvedModelTarget(
+        group="openai",
+        base_url=openai_base_url,
+        api_key=openai_key,
+        model=(getattr(settings, "OPENAI_MODEL", "") or "").strip()
+        or (getattr(settings, "MIMO_MODEL", "") or "").strip(),
+    )
 
 
 # ── Hybrid Mode Client Manager ────────────────────────────────
@@ -189,21 +258,15 @@ class LLMClient:
                         kwargs["base_url"] = self._settings.OPENAI_BASE_URL
                     logger.info(f"Creating local LLM client: {self._settings.OPENAI_BASE_URL}")
                 else:
-                    # API client: use MIMO_* settings if available, fallback to OPENAI_*
-                    mimo_api_key = getattr(self._settings, "MIMO_API_KEY", None)
-                    mimo_base_url = getattr(self._settings, "MIMO_BASE_URL", None)
-                    
-                    if mimo_api_key:
-                        kwargs["api_key"] = mimo_api_key
-                    else:
-                        kwargs["api_key"] = self._settings.OPENAI_API_KEY
-                    
-                    if mimo_base_url:
-                        kwargs["base_url"] = mimo_base_url
-                    elif self._settings.OPENAI_BASE_URL:
-                        kwargs["base_url"] = self._settings.OPENAI_BASE_URL
-                    
-                    logger.info(f"Creating API LLM client: {kwargs.get('base_url', 'default')}")
+                    # The API client resolves one group, so the address,
+                    # the credential and the model name always belong to
+                    # the same provider.
+                    target = resolve_api_target(self._settings)
+                    kwargs["api_key"] = target.api_key
+                    if target.base_url:
+                        kwargs["base_url"] = target.base_url
+                    # The group is named, never its credential.
+                    logger.info(f"Creating API LLM client: group={target.group} base_url={kwargs.get('base_url', 'default')}")
                 
                 self._client = OpenAI(**kwargs)
             except Exception as exc:
@@ -222,7 +285,7 @@ class LLMClient:
         """
         if self._client_type == "local":
             return self._settings.OPENAI_MODEL
-        return getattr(self._settings, "MIMO_MODEL", None) or self._settings.OPENAI_MODEL
+        return resolve_api_target(self._settings).model or self._settings.OPENAI_MODEL
 
     def chat(
         self,

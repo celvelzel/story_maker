@@ -27,6 +27,23 @@
 
 同名变量在两个入口可以有不同契约：传统路径是单机叙事游戏，默认模型是本地部署的 `mimo-v2-flash`；API 路径要对接任意 OpenAI 兼容端点，默认是 `gpt-4o-mini`。这是两个进程的边界，不是两份配置。
 
+## 模型设置按组解析
+
+传统入口的云端客户端把设置**成组**解析，规则只有两条：
+
+1. **哪一组在用，由这一组自己的配置决定。** `MIMO_API_KEY` 或 `MIMO_BASE_URL` 有值时用 Mimo 组，
+   否则用 OpenAI 组。在用的一组里，地址、凭据和模型名一起取；不在用的一组的设置不借用。
+   因此把 `OPENAI_BASE_URL` 指向本地网关时，问网关的就是 `OPENAI_MODEL`，不会被 `MIMO_MODEL` 覆盖。
+2. **凭据不跨组。** 组在用但没有自己的凭据时，宁可没有凭据也不借用另一组的——凭据发到不匹配的地址就是泄漏。
+   唯一允许跨组的是**地址**：Mimo 组没有自己的地址时可以用另一组的地址，因为地址不是秘密。
+
+改动前的行为是三项分别回退（密钥回退 `OPENAI_API_KEY`、地址回退 `OPENAI_BASE_URL`、模型名优先 `MIMO_MODEL`），
+于是"用 A 的地址问 B 的模型名"，目标服务没有该模型名时返回 404，而错误信息不指向是哪个变量错了。
+
+`src/utils/api_client.py::resolve_api_target` 是这段规则的唯一实现；
+`tests/utils/test_model_configuration.py` 覆盖了全部组合，并断言凭据不出现在分组描述里。
+日志只写分组名和地址，不写凭据。
+
 ## 模型路由的真实情况
 
 `src/utils/api_client.py` 里有一个路由器 `get_client_for_task(task_type)`，按 `NLG_MODE` 决定创意任务走本地、结构化任务走云端。
@@ -65,7 +82,7 @@
 
 `LLMClient` 之前无论本地还是云端，都用 `MIMO_MODEL or OPENAI_MODEL`。本地客户端会把云端模型名发给本地服务。
 
-现在按客户端类型分开：本地客户端用 `OPENAI_MODEL`（本地服务提供的模型），云端客户端用 `MIMO_MODEL`，为空时退回 `OPENAI_MODEL`。
+现在按客户端类型分开：本地客户端用 `OPENAI_MODEL`（本地服务提供的模型），云端客户端按上面的成组规则解析。
 
 ## 迟到的结果不能提交状态
 
