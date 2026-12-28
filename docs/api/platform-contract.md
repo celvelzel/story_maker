@@ -17,6 +17,19 @@
 
 文档上传使用原始请求体，并要求 `X-Document-Id`、`X-Filename` 和 `Content-Type: text/plain|text/markdown`。默认 API 使用内存存储；设置 `DATABASE_URL` 并执行 Alembic 到 head 后启用 SQLAlchemy 持久化。
 
+## 回合的幂等语义
+
+带 `Idempotency-Key` 的回合在调用模型之前先占住这个键，因此同一个键不会触发第二次模型调用。完整契约见[回合幂等与占位 ADR](../design/turn-idempotency-contract.md)。
+
+| 情况 | 状态码 | 响应 |
+| --- | --- | --- |
+| 回合完成 | 200 | 回合快照（`run_id`、`trace_id`、`state`、`text` 等） |
+| 同一个键的请求仍在处理 | 202 | `run_id`、`trace_id`、`status: in_progress`，并带 `Retry-After` 头 |
+| 同一个键配了不同内容 | 409 | `idempotency_conflict` |
+| 上一次尝试的下落不明 | 409 | `turn_outcome_unknown` |
+
+不带 `Idempotency-Key` 的回合不去重，每次提交都是一次新的回合。
+
 ## 统一错误
 
 ```json
@@ -29,6 +42,8 @@
 ```
 
 错误不返回堆栈、Authorization、上游原始异常或完整 Prompt。
+
+未预期的服务端错误同样使用这个信封，错误码为 `internal_error`，状态码 500。
 
 ## SSE 事件
 

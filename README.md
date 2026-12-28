@@ -72,7 +72,7 @@ Compose starts PostgreSQL, Qdrant, a one-time Alembic migration job and the API 
 | Use case | Endpoints |
 | --- | --- |
 | Health and configuration | `GET /health/live`, `GET /health/ready`. Readiness reports the selected backend and retrieval configuration. |
-| Sessions and turns | `POST /api/v1/sessions`, `GET /api/v1/sessions/{session_id}`, `POST /api/v1/sessions/{session_id}/turns`. After a turn has been saved, requests with the same session and `Idempotency-Key` replay its response. Concurrent submissions with the same key can return `409 idempotency_conflict`. |
+| Sessions and turns | `POST /api/v1/sessions`, `GET /api/v1/sessions/{session_id}`, `POST /api/v1/sessions/{session_id}/turns`. A turn claims its `Idempotency-Key` before the model runs: a duplicate request answers `202` with the run that holds the key instead of paying for a second model call, a finished turn replays its stored response, and the same key with a different content is refused with `409 idempotency_conflict`. |
 | Run diagnostics | `GET /api/v1/runs/{run_id}/trace`, `GET /api/v1/runs/{run_id}/events`. The events endpoint returns recorded events as server-sent events (SSE). |
 | World update approval | `POST /api/v1/confirmations/{confirmation_id}/approve` or `/reject`. |
 | Lore documents and search | `POST /api/v1/worlds/{world_id}/documents`, `GET /api/v1/worlds/{world_id}/documents`, `GET /api/v1/worlds/{world_id}/lore/search?q=...`. Upload the raw `text/plain` or `text/markdown` body with `X-Document-Id` and `X-Filename`. Upload and search return `503 retrieval_unavailable` when retrieval is unconfigured. |

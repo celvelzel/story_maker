@@ -72,7 +72,7 @@ Compose 会启动 PostgreSQL、Qdrant、一次性的 Alembic 迁移任务，以�
 | 用途 | 接口 |
 | --- | --- |
 | 健康与配置状态 | `GET /health/live`、`GET /health/ready`。后者报告选用的数据库后端和检索配置。 |
-| 会话与回合 | `POST /api/v1/sessions`、`GET /api/v1/sessions/{session_id}`、`POST /api/v1/sessions/{session_id}/turns`。回合保存后，在同一会话内用相同的 `Idempotency-Key` 重复提交会返回已保存的结果。使用同一个键并发提交时，可能返回 `409 idempotency_conflict`。 |
+| 会话与回合 | `POST /api/v1/sessions`、`GET /api/v1/sessions/{session_id}`、`POST /api/v1/sessions/{session_id}/turns`。回合在调用模型之前先占住 `Idempotency-Key`：重复提交返回 `202` 和持有该键的 run，不会触发第二次模型调用；已完成的回合重放已存结果；同一个键配不同内容返回 `409 idempotency_conflict`。 |
 | 运行诊断 | `GET /api/v1/runs/{run_id}/trace`、`GET /api/v1/runs/{run_id}/events`。事件接口通过 SSE（服务端发送事件）返回已记录的事件。 |
 | 世界变更确认 | `POST /api/v1/confirmations/{confirmation_id}/approve` 或 `/reject`。 |
 | 世界设定资料 | `POST /api/v1/worlds/{world_id}/documents`、`GET /api/v1/worlds/{world_id}/documents`、`GET /api/v1/worlds/{world_id}/lore/search?q=...`。上传时直接发送 `text/plain` 或 `text/markdown` 正文，并提供 `X-Document-Id` 和 `X-Filename`。未配置检索时，上传和搜索返回 `503 retrieval_unavailable`。 |
