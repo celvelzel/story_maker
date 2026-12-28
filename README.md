@@ -150,6 +150,7 @@ Use the session ID as the world ID when uploading lore for an API session. Read 
 - **Streamlit and the game engine** use `app.py`, `src/ui/`, `src/engine/`, `src/nlu/` and `src/nlg/` for the playable adventure.
 - **FastAPI and application services** use `apps/api/` and `src/application/` for sessions, turns and approvals. The agent in `src/agent/` runs with step, tool-call and time limits. World writes require user confirmation and checks of the proposal hash and current world version.
 - **World state and lore** serve different parts of the story. The knowledge graph tracks the current world state. Retrieval-augmented generation (RAG) looks up published reference material by world and returns source citations. `src/retrieval/` builds the search index, and the published document version controls what readers can see.
+- **Structured knowledge-graph view**. The sidebar graph is a structured read of the world: entity types are encoded by colour and shape, node size and outline show importance, and relations are coloured by meaning with dashed lines for low confidence. Filter by type, scrub back through turns, search entities, and open a node to read its description, status and every relation it takes part in. The page is self-contained and works offline. See [Structured knowledge-graph visualisation](docs/design/kg-visualization.md).
 - **API storage** lives in `src/persistence/` and `alembic/`. The run, turn messages, confirmation proposal and tool-attempt records are saved together in one transaction.
 
 ## Test and explore

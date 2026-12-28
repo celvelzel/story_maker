@@ -71,6 +71,10 @@ coverage.xml
 # Generated visualization
 kg_vis.html
 
+# Generated knowledge-graph demo (regenerate with scripts/demo/render_kg_demo.py)
+reports/kg_demo*.html
+reports/kg_demo*.png
+
 # Game saves
 saves/
 
