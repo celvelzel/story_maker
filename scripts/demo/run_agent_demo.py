@@ -28,7 +28,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from fastapi.testclient import TestClient
 
-from apps.api.main import create_app
+from apps.api.main import create_app, model_is_live
 from src.agent.contracts import ModelResponse, ModelToolCall
 from src.agent.model import FakeAgentModel
 
@@ -157,14 +157,40 @@ def _run_live(client: TestClient, transcript: _Transcript, message: str) -> Dict
     body = turn.json()
     transcript.add(
         "the agent answers",
-        {"status": turn.status_code, "state": body["state"], "text": body["text"]},
+        {
+            "status": turn.status_code,
+            "state": body["state"],
+            "termination_reason": body.get("termination_reason"),
+            "text": body["text"],
+        },
     )
     trace = client.get(f"/api/v1/runs/{body['run_id']}/trace").json()
+    tools = [
+        {
+            "name": result["name"],
+            "ok": result["ok"],
+            "elapsed_ms": round(result["elapsed_ms"], 3),
+            "error_code": (result.get("error") or {}).get("code"),
+        }
+        for result in body.get("tool_results") or []
+    ]
     transcript.add(
         "the run leaves a trace",
-        {"steps": trace["step_count"], "state": trace["state"], "events": len(trace["events"])},
+        {
+            "steps": trace["step_count"],
+            "state": trace["state"],
+            "termination_reason": trace["termination_reason"],
+            "events": len(trace["events"]),
+            "tools": tools,
+        },
     )
-    return {"session_id": session["session_id"], "run_ids": [body["run_id"]], "world_version": session["world_version"]}
+    return {
+        "session_id": session["session_id"],
+        "run_ids": [body["run_id"]],
+        "world_version": session["world_version"],
+        "termination_reason": body.get("termination_reason"),
+        "tools": tools,
+    }
 
 
 def main() -> int:
@@ -186,6 +212,16 @@ def main() -> int:
 
     model = _scripted_model() if args.mode == "scripted" else None
     app = create_app(model=model, database_url=args.database_url or None)
+    if args.mode == "live" and not model_is_live(app.state.model):
+        # The API falls back to the offline demo model when the provider
+        # cannot be built.  A live run that quietly used it would claim
+        # evidence it does not have, so the run stops here instead.
+        print(
+            "The live mode needs a reachable OpenAI-compatible provider. "
+            "The API fell back to the offline demo model, which does not "
+            "talk to one.  Check OPENAI_API_KEY, OPENAI_BASE_URL and OPENAI_MODEL."
+        )
+        return 2
     transcript = _Transcript()
     started = time.perf_counter()
     with TestClient(app) as client:

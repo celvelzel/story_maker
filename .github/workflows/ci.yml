@@ -3,6 +3,7 @@ name: storyweaver-ci
 on:
   push:
   pull_request:
+  workflow_dispatch:
 
 jobs:
   unit:
@@ -131,3 +132,32 @@ jobs:
         run: python -m pytest tests/retrieval/test_qdrant_store.py -q
         env:
           TEST_QDRANT_URL: http://localhost:6333
+
+  live-canary:
+    name: live model canary (manual)
+    # The canary talks to a real provider, so it costs money and needs a
+    # gateway the runner can reach.  A hosted runner cannot see a
+    # gateway on a developer's loopback address, which is why this job
+    # is manual and takes the endpoint from the environment.
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install -r requirements-api.txt
+      - name: report that no provider is configured
+        if: ${{ env.OPENAI_BASE_URL == '' }}
+        run: |
+          echo "OPENAI_BASE_URL is not set, so the canary cannot run."
+          echo "Set it in the workflow environment to a gateway this runner can reach."
+      - name: observe the runtime against a real model
+        if: ${{ env.OPENAI_BASE_URL != '' }}
+        run: python -m tests.evaluation.agent_live_canary --out reports/live-canary.md
+      - uses: actions/upload-artifact@v4
+        if: ${{ env.OPENAI_BASE_URL != '' }}
+        with:
+          name: live-canary
+          path: reports/live-canary.md

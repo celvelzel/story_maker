@@ -37,6 +37,38 @@ python scripts/demo/run_agent_demo.py
 python scripts/demo/run_agent_demo.py --mode live --message "我走进废弃的大厅"
 ```
 
+### 接一个真实的 OpenAI 兼容服务
+
+平台读取三个环境变量。设了 `OPENAI_BASE_URL` 就问那个地址，问的是 `OPENAI_MODEL` 写的那个模型：
+
+```bash
+export OPENAI_BASE_URL=http://127.0.0.1:3425/v1
+export OPENAI_API_KEY=<你的密钥>
+export OPENAI_MODEL=auto/glm-5.3-flash
+```
+
+live 模式**不会退回离线演示模型**：如果提供方建不起来，它会报错退出，而不是伪装成跑通了。
+
+回合预算也可以调。默认值与之前一致，不设就是原行为：
+
+| 变量 | 缺省 | 含义 |
+| --- | --- | --- |
+| `AGENT_MAX_STEPS` | `4` | 一个回合最多调用模型几次 |
+| `AGENT_TOTAL_TIMEOUT_SECONDS` | `30` | 一个回合的模型与工具总预算（秒） |
+| `TURN_RESERVATION_LEASE_SECONDS` | `120` | 幂等占位的租期（秒） |
+
+总预算必须短于占位租期，否则装配时直接拒绝启动——租期在运行途中过期会破坏
+"同一个键只花一次模型调用"的保证。完整契约见[平台契约](docs/api/platform-contract.md)。
+
+想看真实模型下的运行时行为，跑一次观测：
+
+```bash
+python -m tests.evaluation.agent_live_canary
+```
+
+它**不是门禁**，也不进 CI：托管 runner 访问不到本机的服务地址，而且每次运行都要花额度。
+最近一次观测记录见[真实模型链路观测](docs/reports/evaluation/live-model-smoke.zh.md)。
+
 ## 用 Streamlit 玩故事
 
 选择题材并开始新游戏后，可以点击分支选项，也可以自由输入行动。游戏引擎会理解行动、生成后续剧情，并用 NetworkX 知识图谱记录故事世界里的实体和关系。侧栏支持查看图谱和读取本地存档。界面还提供自动评估指标，可选用模型对故事评分。

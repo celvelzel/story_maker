@@ -45,6 +45,18 @@ class ToolAttempt:
         self.outcome = summary
 
 
+def _token_count(response: ModelResponse, field: str) -> int | str:
+    """Return the token count of one model call.
+
+    A provider that does not report its usage says so with ``absent``.
+    Reporting zero would claim that the call was free.
+    """
+    value = getattr(response.usage, field, None)
+    if value is None:
+        return "absent"
+    return int(value)
+
+
 @dataclass
 class RuntimeResult:
     run: AgentRun
@@ -90,7 +102,15 @@ class AgentRuntime:
             run.step_count += 1
             try:
                 response = self._call_with_timeout(self.model.complete, (messages, self.registry.schemas()), {}, remaining)
-                events.append(self._event(run, "stage", stage="model_completed", step=run.step_count))
+                events.append(self._event(
+                    run,
+                    "stage",
+                    stage="model_completed",
+                    step=run.step_count,
+                    input_tokens=_token_count(response, "input_tokens"),
+                    output_tokens=_token_count(response, "output_tokens"),
+                    latency_ms=round(response.latency_ms, 3),
+                ))
             except FutureTimeoutError:
                 return self._failed(outcome, TerminationReason.TOTAL_TIMEOUT, AgentError("total_timeout", "model_call", "Model call exceeded the run deadline"))
             except AgentError as exc:

@@ -40,6 +40,36 @@ With a model configured, `--mode live` sends one real turn instead:
 python scripts/demo/run_agent_demo.py --mode live --message "I enter the ruined hall"
 ```
 
+### Talk to a real OpenAI-compatible service
+
+The platform reads three environment variables. Setting `OPENAI_BASE_URL` makes it ask that address, and it asks for the model named by `OPENAI_MODEL`:
+
+```bash
+export OPENAI_BASE_URL=http://127.0.0.1:3425/v1
+export OPENAI_API_KEY=<your key>
+export OPENAI_MODEL=auto/glm-5.3-flash
+```
+
+The live mode **never falls back to the offline demo model**: if the provider cannot be built, it reports the failure instead of pretending the run succeeded.
+
+The run budget is configurable too. The defaults are the ones the platform has always used, so an environment that names nothing behaves exactly as before:
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `AGENT_MAX_STEPS` | `4` | How many model calls one turn may make |
+| `AGENT_TOTAL_TIMEOUT_SECONDS` | `30` | The model-and-tool budget of one turn, in seconds |
+| `TURN_RESERVATION_LEASE_SECONDS` | `120` | The idempotency reservation lease, in seconds |
+
+The total budget has to stay shorter than the lease. The app refuses to start otherwise, because a lease that expires mid-run would break the guarantee that one idempotency key costs one model call. The full contract is in the [platform contract](docs/api/platform-contract.md).
+
+To watch the runtime behave under a real model, run the canary:
+
+```bash
+python -m tests.evaluation.agent_live_canary
+```
+
+It is **not a gate** and it is not part of CI: a hosted runner cannot reach a service on the developer's own machine, and every run costs something. The most recent observation is recorded in the [live model smoke report](docs/reports/evaluation/live-model-smoke.zh.md).
+
 ## Play in Streamlit
 
 Choose a genre, start a new game, then select a branch or type your own action. The game engine interprets actions, generates the next scene and updates a NetworkX knowledge graph of the story world. The sidebar lets you inspect the graph and load local saves. The game also includes an evaluation dashboard with automatic metrics and optional model-based evaluation.

@@ -92,6 +92,17 @@ class LocalDemoModel:
         return ModelResponse(content=f"StoryWeaver received: {latest}", finish_reason="stop")
 
 
+def model_is_live(model: AgentModel) -> bool:
+    """Return whether the model talks to a provider.
+
+    The API falls back to the offline demo model when the environment
+    names no provider.  A caller that claims to have run against a real
+    model has to be able to tell the two apart, so the check lives here
+    rather than in every caller.
+    """
+    return not isinstance(model, LocalDemoModel)
+
+
 def _build_default_model() -> AgentModel:
     api_key = os.getenv("OPENAI_API_KEY", "").strip()
     if not api_key:
@@ -202,6 +213,8 @@ def create_app(
 ) -> FastAPI:
     app = FastAPI(title="StoryWeaver API", version="1.1.0")
     model = model or _build_default_model()
+    app.state.model = model
+    app.state.model_is_live = model_is_live(model)
     retriever = retriever or _build_default_retriever()
     database_url = database_url or os.getenv("DATABASE_URL") or ""
     if database_url:
