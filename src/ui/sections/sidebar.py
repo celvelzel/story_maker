@@ -184,7 +184,7 @@ def render_sidebar() -> None:
         # 优化：优先使用缓存的 kg_html，避免每次 rerun 重新渲染；只在必要时生成新图谱
         if st.session_state.kg_html:
             st.markdown("<div class='kg-frame'>", unsafe_allow_html=True)
-            components.html(st.session_state.kg_html, height=480, scrolling=True)
+            components.html(st.session_state.kg_html, height=560, scrolling=False)
             st.markdown("</div>", unsafe_allow_html=True)
         elif engine:
             # Engine exists but kg_html not yet cached - render immediately
@@ -192,7 +192,7 @@ def render_sidebar() -> None:
                 kg_html = engine.render_graph_html()
                 st.session_state.kg_html = kg_html  # Cache for next re-run
                 st.markdown("<div class='kg-frame'>", unsafe_allow_html=True)
-                components.html(kg_html, height=480, scrolling=True)
+                components.html(kg_html, height=560, scrolling=False)
                 st.markdown("</div>", unsafe_allow_html=True)
         else:
             st.info("The knowledge graph will appear after starting a game.")
