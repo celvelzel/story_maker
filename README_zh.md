@@ -4,6 +4,39 @@
 
 StoryWeaver 是面向本机单人使用的交互式文本冒险项目。用 **Streamlit** 可以直接玩故事，用 **FastAPI** 可以体验独立的单 Agent 运行时并查看每次运行的记录。
 
+## 这个项目在证明什么
+
+比故事生成器更值得看的是围绕它的 Agent 运行时。下面的每一项都有书面契约、
+可运行的机器门禁和对应的测试：
+
+| 能力 | 具体含义 | 去哪读 |
+| --- | --- | --- |
+| 有限回合的 Agent 循环 | 模型可以调工具，但是否结束回合由运行时决定，并且会说明原因：`final_answer`、`max_steps`、`unknown_tool`、`model_error`、`tool_timeout` 等 | [Agent 平台架构](docs/design/agent-platform-architecture.md) |
+| 写权限与词表分离 | Agent 只能写白名单里的实体和关系类型，且每次写入都要等人确认 | [世界契约与工具依赖边界](docs/design/world-contract-and-tool-boundaries.md) |
+| 世界有版本 | 每次写入都带上它依据的世界版本，过期写入被拒绝，而不是默默覆盖 | [持久化结构契约](docs/design/persistence-schema-contract.md) |
+| 检索只有一个权威 | 文档表决定什么可见，向量索引只是它的投影 | [资料发布与可见性契约](docs/design/lore-publication-contract.md) |
+| 回合幂等 | 幂等键在调用模型之前就被占住，重复请求返回 `202`，不会花掉第二次模型调用 | [回合幂等与占位 ADR](docs/design/turn-idempotency-contract.md) |
+| 运行可观测 | 每个 run 留下事件和脱敏 trace，每次工具尝试都有风险等级和结果的审计 | [HTTP、SSE 与 Trace 契约](docs/api/platform-contract.md) |
+| 架构写成代码 | 十道门禁在每次构建时检查依赖方向、框架归属和"同一语义只有一份实现" | [架构门禁与启动入口](docs/design/architecture-gates-and-launcher.md) |
+
+上面每一条主张对应的代码位置和验证命令，见[项目亮点清单](docs/project/agent-project-highlights.zh.md)。
+
+## 一条命令跑完一个 Agent 会话
+
+演示脚本会走完整条链路——建会话、调用工具、等待确认、写入世界、幂等重放、读取 trace——
+全程离线且结果确定：
+
+```bash
+python -m pip install -r requirements-api.txt
+python scripts/demo/run_agent_demo.py
+```
+
+配好模型之后，`--mode live` 会改成发一个真实回合：
+
+```bash
+python scripts/demo/run_agent_demo.py --mode live --message "我走进废弃的大厅"
+```
+
 ## 用 Streamlit 玩故事
 
 选择题材并开始新游戏后，可以点击分支选项，也可以自由输入行动。游戏引擎会理解行动、生成后续剧情，并用 NetworkX 知识图谱记录故事世界里的实体和关系。侧栏支持查看图谱和读取本地存档。界面还提供自动评估指标，可选用模型对故事评分。
@@ -103,7 +136,18 @@ python -m pytest tests/engine tests/kg tests/test_start_game.py tests/test_state
 
 CI 也会用独立服务验证 PostgreSQL 和 Qdrant。完整命令和环境变量见 [CI 工作流](.github/workflows/ci.yml)，评测基准见[评测指南](tests/evaluation/README.md)。
 
+Agent 运行时自己的行为单独评测，离线、不依赖网络：
+
+```bash
+python -m tests.evaluation.agent_behaviour_runner
+```
+
+报告列出十个场景——工具选择、写权限策略、步数预算、失败原因、幂等键的代价——
+并写明它不测什么。见[Agent 运行时行为评测](docs/reports/evaluation/agent-runtime-evaluation.md)。
+
 - [文档索引](docs/README.md)
+- [项目亮点清单：每条主张与验证方式](docs/project/agent-project-highlights.zh.md)
+- [Agent 运行时行为评测](docs/reports/evaluation/agent-runtime-evaluation.md)
 - [Agent 平台架构](docs/design/agent-platform-architecture.md)
 - [设定资料发布与检索契约](docs/design/lore-publication-contract.md)
 - [架构治理与决策记录](docs/design/architecture-governance-plan.zh.md)

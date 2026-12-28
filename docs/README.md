@@ -36,6 +36,7 @@ All project documentation is organized in subdirectories by topic.
 
 ### 🧪 Testing & Evaluation
 
+- [Agent Runtime Evaluation](reports/evaluation/agent-runtime-evaluation.md) — 离线可复现的 Agent 运行时行为评测：工具选择、写权限策略、终止原因与幂等代价
 - [Automated Test Report](reports/test-results/automated_test_report.md) — NLU/NLG/KG test results
 - [KG On/Off Benchmark](reports/test-results/kg-on-off-report.md) — Generation quality with/without KG
 - [Tri-Config Comparison](reports/evaluation/tri-config-comparison.md) — API vs. local vs. hybrid

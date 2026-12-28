@@ -4,6 +4,42 @@
 
 StoryWeaver is an interactive text adventure for local, single-player use. Open **Streamlit** to play a story, or use **FastAPI** to exercise the separate single-agent runtime and inspect its decisions.
 
+## What this project demonstrates
+
+The interesting part of this repository is not the story generator but the
+agent runtime around it. Each row below is a decision with a written
+contract, a machine-checked gate and a test behind it.
+
+| Capability | What it means in practice | Where to read it |
+| --- | --- | --- |
+| A finite agent loop | The model may call tools, but the runtime ends the turn and names the reason: `final_answer`, `max_steps`, `unknown_tool`, `model_error`, `tool_timeout`, … | [agent platform architecture](docs/design/agent-platform-architecture.md) |
+| Write permission is not vocabulary | The agent may only write allowlisted entity and relation types, and every write waits for a human confirmation | [world and tool boundaries](docs/design/world-contract-and-tool-boundaries.md) |
+| The world has a version | Every write carries the version it was based on; a stale write is refused instead of silently overwriting | [persistence schema contract](docs/design/persistence-schema-contract.md) |
+| Retrieval has one authority | The document table decides what is visible; the vector index is only a projection of it | [lore publication contract](docs/design/lore-publication-contract.md) |
+| Turns are idempotent | The key is claimed before the model runs, so a duplicate request answers `202` instead of paying for a second call | [turn reservation ADR](docs/design/turn-idempotency-contract.md) |
+| Runs are observable | Every run keeps its events and a redacted trace; every tool attempt is audited with its risk level and outcome | [HTTP, SSE and trace contract](docs/api/platform-contract.md) |
+| The architecture is code | Ten gates check dependency direction, framework ownership and "one implementation per meaning" on every build | [architecture gates and launcher](docs/design/architecture-gates-and-launcher.md) |
+
+The [project highlights](docs/project/agent-project-highlights.zh.md) map every claim
+above to the code and the command that verifies it.
+
+## Run one complete agent session
+
+The demo walks through the whole chain -- session, tool call, confirmation,
+world write, idempotent replay and trace -- in one command, offline and
+deterministically:
+
+```bash
+python -m pip install -r requirements-api.txt
+python scripts/demo/run_agent_demo.py
+```
+
+With a model configured, `--mode live` sends one real turn instead:
+
+```bash
+python scripts/demo/run_agent_demo.py --mode live --message "I enter the ruined hall"
+```
+
 ## Play in Streamlit
 
 Choose a genre, start a new game, then select a branch or type your own action. The game engine interprets actions, generates the next scene and updates a NetworkX knowledge graph of the story world. The sidebar lets you inspect the graph and load local saves. The game also includes an evaluation dashboard with automatic metrics and optional model-based evaluation.
@@ -103,7 +139,21 @@ python -m pytest tests/engine tests/kg tests/test_start_game.py tests/test_state
 
 CI also tests PostgreSQL and Qdrant against dedicated services. See the [CI workflow](.github/workflows/ci.yml) for the full commands and environment variables, and the [evaluation guide](tests/evaluation/README.md) for benchmarks.
 
+The behaviour of the agent runtime is measured on its own, offline and
+without a network:
+
+```bash
+python -m tests.evaluation.agent_behaviour_runner
+```
+
+The report lists ten scenarios -- tool choice, the write policy, the step
+budget, the failure reasons, the cost of an idempotency key -- and states
+plainly what it does not measure. See
+[the agent runtime evaluation](docs/reports/evaluation/agent-runtime-evaluation.md).
+
 - [Documentation index](docs/README.md)
+- [Project highlights: every claim and how to verify it](docs/project/agent-project-highlights.zh.md)
+- [Agent runtime evaluation](docs/reports/evaluation/agent-runtime-evaluation.md)
 - [Agent platform architecture](docs/design/agent-platform-architecture.md)
 - [Lore publication and retrieval contract](docs/design/lore-publication-contract.md)
 - [Architecture governance and recorded decisions](docs/design/architecture-governance-plan.zh.md)

@@ -102,3 +102,20 @@ The gate logic is implemented in `tests/evaluation/quality_runner.py::evaluate_q
 
 - This benchmark is deterministic input/output scaffolding for regression gating.
 - Latency optimization work must not start until quality gates are defined and passing.
+- The default prediction of the runner is the expected answer itself, so the baseline
+  measures the metric code, not the quality of a model.  It is scaffolding for the
+  regression gates and must not be quoted as a model result.
+
+## Agent Runtime Evaluation
+
+The NLU + KG benchmark above measures the legacy pipeline.  The platform side has its
+own harness, which drives the real Agent runtime with a scripted model and measures the
+behaviour of the runtime: which tool it calls, whether a write waits for a confirmation,
+how the turn ends and how many model calls it spends.
+
+```bash
+python -m tests.evaluation.agent_behaviour_runner
+```
+
+The report is `docs/reports/evaluation/agent-runtime-evaluation.md`.  It is deterministic,
+runs offline and states what it does not measure.

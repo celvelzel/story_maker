@@ -1,0 +1,119 @@
+# 项目亮点清单：每条主张与验证方式
+
+这份文档面向评审者、面试官和下一位维护者。每一行都写清楚三件事：**做了什么**、
+**代码在哪**、**怎么验证**。凡是还没有验证过的，都写在最后一节，不混在已经兑现的主张里。
+
+## 一句话定位
+
+StoryWeaver 是一个带长期世界状态、RAG 设定检索和人工确认闸门的单 Agent 叙事系统。
+它的工程重点不是"能生成故事"，而是**让 Agent 的每一次行为都可审计、可重放、可拒绝**。
+
+## 系统组成
+
+```
+                    ┌──────────────────────────────────────────┐
+   玩家 / 客户端 ──▶│ apps/api（FastAPI）                       │
+                    │  · 解析请求、映射状态码、返回稳定错误信封    │
+                    └───────────────┬──────────────────────────┘
+                                    │
+                    ┌───────────────▼──────────────────────────┐
+                    │ src/application（用例层）                │
+                    │  · 会话 / 回合 / 确认                    │
+                    │  · 事务边界：读取 → 占位 → 模型 → 提交    │
+                    └───────┬───────────────────────┬──────────┘
+                            │                       │
+            ┌───────────────▼──────────┐  ┌─────────▼─────────────┐
+            │ src/agent（Agent 运行时） │  │ src/persistence（存储）│
+            │  · 有限循环、步数与超时    │  │  · SQLAlchemy + Alembic │
+            │  · 工具注册表、策略、审计   │  │  · 内存 / SQLite / PG │
+            └───────┬──────────────────┘  └───────────────────────┘
+                    │ 工具调用
+            ┌───────▼──────────┐        ┌───────────────────────┐
+            │ src/engine（世界）│        │ src/retrieval（RAG）  │
+            │  · 版本化世界状态  │        │  · 文档表是可见性权威  │
+            └──────────────────┘        └───────────────────────┘
+```
+
+## 能力 → 代码 → 验证
+
+| 主张 | 代码位置 | 验证方式 |
+| --- | --- | --- |
+| 回合是有限循环，结束原因有名字 | `src/agent/runtime.py` | `tests/evaluation/agent_behaviour.py` 的十个场景；报告 `docs/reports/evaluation/agent-runtime-evaluation.md` |
+| Agent 只能写白名单里的类型 | `src/agent/tools/world_tools.py` | 同上，`write_outside_the_allowlist_is_refused` 场景 |
+| 写入必须等人确认，确认前世界不变 | `src/application/confirmations.py` | `write_waits_for_confirmation`、`rejected_write_changes_nothing` 场景 |
+| 提案与参数绑定，改参数会被识破 | `src/agent/contracts.py::proposal_digest` | `tests/api/test_api.py::test_api_rejects_a_tampered_confirmation` |
+| 世界版本过期时拒绝写入 | `src/application/confirmations.py` | `stale_world_version_is_refused` 场景 |
+| 文档表是可见性的唯一权威 | `src/retrieval/publication.py` | `tests/retrieval/test_publication.py`；CI 的 `qdrant` 作业跑真实 Qdrant 1.12.5 |
+| 重复请求不会花掉第二次模型调用 | `src/application/sessions.py` | `tests/application/test_turn_reservation.py`；跨后端并发用例在 `tests/application/test_backend_contract.py` |
+| 同键不同内容会被拒绝 | 同上 | `tests/api/test_turn_idempotency.py` |
+| 未预期错误也走统一错误信封，不回显内部原因 | `apps/api/main.py` | `tests/api/test_turn_idempotency.py::test_an_unexpected_failure_uses_the_stable_error_envelope` |
+| 每次工具尝试都有审计（风险等级、结果、耗时） | `src/application/audit.py`、`src/persistence/repositories.py` | `tests/agent/test_registry_and_world.py` 与行为评测的 `audit_calls` 断言 |
+| 运行可以回看：事件流 + 脱敏 trace | `apps/api/main.py`、`src/application/sessions.py` | `tests/api/test_api.py::test_health_session_turn_and_sse` |
+| 依赖方向、框架归属、唯一实现由门禁守住 | `tests/architecture/architecture_contract.py` | `python -m pytest tests/architecture -q`，CI 每次构建都跑 |
+| 同一份用例契约在三种后端上表现一致 | `src/persistence/repositories.py` | `tests/application/test_backend_contract.py`，CI 的 `postgres` 作业跑真实 PostgreSQL 16 |
+| 整条链路一条命令跑通 | `scripts/demo/run_agent_demo.py` | `python scripts/demo/run_agent_demo.py`；CI 的 `demo` 作业会跑它 |
+
+## 工程规模
+
+| 指标 | 数值 | 怎么来的 |
+| --- | --- | --- |
+| 离线回归 | 448 passed / 13 skipped | `python -m pytest -m "not model and not network" -q`；跳过的是需要真实 PostgreSQL、Qdrant 和可选 fastcoref 的用例 |
+| 架构门禁 | 10 道 | `python -m pytest tests/architecture -q`：依赖方向、框架归属、跨包私有名、唯一实现、游离模块、嵌套检出 |
+| 行为评测 | 10 个场景，100% 通过 | `python -m tests.evaluation.agent_behaviour_runner` |
+| CI 作业 | 5 个 | 轻量平台门禁、传统游戏门禁、迁移、真实 PostgreSQL、真实 Qdrant；另有 `demo` 作业跑端到端演示 |
+| 数据库 | Alembic 到 `0006_sqlite_session_keys` | 空库迁移、带数据升级、旧幂等约束收敛，各有回归用例 |
+
+数字来自 2026-12-28 的一次完整本地运行；CI 的作业与命令见 `.github/workflows/ci.yml`。
+
+## 三个值得细讲的设计决策
+
+### 1. 幂等键在调用模型之前就被占住
+
+常见的做法是"先跑，跑完再写库，撞上唯一约束就报冲突"。那样重复提交会先花掉一次
+模型调用，客户端还拿不到"你的请求已经在跑"这个信息。这里的做法是把占位做成独立的一行，
+写在模型调用之前：重复请求读到占位，返回 `202` 和持有它的 run；同一个键配不同内容返回
+`409`；上一次尝试下落不明时（进程被杀）不自动重跑，而是要求换一个键。
+
+代价：新增两个字段和一套状态判断。收益：并发重复请求从"两次计费 + 误导性的 409"变成
+"零额外开销 + 明确的 202"。
+
+### 2. 写权限和世界词表是两份名单
+
+世界能存哪些实体类型（词表）和 Agent 能写哪些类型（权限）是两件事。世界词表可以随需要
+增长，而放宽 Agent 的写权限必须是一个显式决定。写工具因此只接受白名单里的类型，
+其余的在工具层被拒绝，并且留下审计。
+
+### 3. 可见性只有一个权威
+
+摄取流程是"写向量 → 短事务发布 → 事务外清理"，读取只看文档表里已发布的那一版。
+向量库是投影，不是真相。这样才能回答"这次检索为什么能看到这份资料"，也让索引重建
+成为一件可以随时重做、而不影响正确性的事。
+
+## 已知边界与明确不做的事
+
+- **单 Agent 运行时。** 没有多 Agent 编排，这是产品的明确决定（D01），不是遗漏。
+- **本机单人使用。** 没有登录、权限隔离和多人存档（D04、D08）。
+- **行为评测不测语言质量。** 脚本化模型不会写故事，所以
+  `agent-runtime-evaluation.md` 里没有任何关于文笔或连贯性的结论；故事质量由
+  `scripts/eval/` 下的脚本单独评测。
+- **历史质量报告来自真实模型的旧实验。** 它们记录的是当时那批模型的结果，不能用来
+  声称当前代码或当前模型的质量。
+- **多进程部署未覆盖。** 幂等占位在多进程下依赖唯一约束，但"下落不明"的判定没有做
+  跨进程的存活探测。
+
+## 怎么在十分钟里自己看一遍
+
+```bash
+python -m pip install -r requirements-api.txt
+
+# 1. 端到端演示（离线、确定性）
+python scripts/demo/run_agent_demo.py
+
+# 2. Agent 运行时行为评测（离线、确定性）
+python -m tests.evaluation.agent_behaviour_runner
+
+# 3. 架构门禁与平台契约
+python -m pytest tests/architecture -q
+python -m pytest tests/agent tests/application tests/retrieval tests/api tests/persistence -q
+```
+
