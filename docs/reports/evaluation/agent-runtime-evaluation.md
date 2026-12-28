@@ -19,12 +19,12 @@ python -m tests.evaluation.agent_behaviour_runner
 
 | 指标 | 数值 |
 | --- | --- |
-| 场景数 | 12 |
-| 通过 | 12 |
+| 场景数 | 13 |
+| 通过 | 13 |
 | 通过率 | 100.0% |
 | 工具选择正确率 | 100.0% |
 | 写权限策略遵守率 | 100.0% |
-| 平均模型调用次数 | 1.583 |
+| 平均模型调用次数 | 1.615 |
 
 终止原因分布：
 
@@ -35,6 +35,7 @@ python -m tests.evaluation.agent_behaviour_runner
 | `max_steps` | 1 |
 | `model_error` | 1 |
 | `none` | 3 |
+| `tool_budget_exhausted` | 1 |
 | `unknown_tool` | 1 |
 
 ## 场景
@@ -52,6 +53,7 @@ python -m tests.evaluation.agent_behaviour_runner
 | `the_step_budget_is_enforced` | 不断调工具的 Agent 会被运行时断掉。 | 通过 |
 | `the_tool_result_is_answered_to_the_model` | 工具结果带着它回答的那次调用回到模型，模型据此给出终答。 | 通过 |
 | `the_same_read_is_executed_once` | 同一个只读问题问两遍，只付一次工具代价；两次调用各自拿到答案。 | 通过 |
+| `the_tool_budget_is_spent_with_a_reason_of_its_own` | 某一类工具的额度用完时，回合以自己的原因结束，而不是含糊地说步数用完。 | 通过 |
 | `one_key_costs_one_model_call` | 重复请求重放已存的回合，不会再付一次模型的钱。 | 通过 |
 
 ## 这个评测不测什么

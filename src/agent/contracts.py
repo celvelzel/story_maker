@@ -36,6 +36,7 @@ class RunState(StrEnum):
 class TerminationReason(StrEnum):
     FINAL_ANSWER = "final_answer"
     MAX_STEPS = "max_steps"
+    TOOL_BUDGET_EXHAUSTED = "tool_budget_exhausted"
     TOTAL_TIMEOUT = "total_timeout"
     MODEL_ERROR = "model_error"
     UNKNOWN_TOOL = "unknown_tool"

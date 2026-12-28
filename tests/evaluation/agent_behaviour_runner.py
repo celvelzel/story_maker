@@ -75,7 +75,9 @@ def _observe(scenario: Scenario) -> Observation:
     uow_factory = lambda: InMemoryUnitOfWork(state)
     sessions = SessionService(
         uow_factory=uow_factory,
-        runtime_factory=lambda: AgentRuntime(model, ToolRegistry(default_world_tools())),
+        runtime_factory=lambda: AgentRuntime(
+            model, ToolRegistry(default_world_tools()), **scenario.runtime_budget
+        ),
     )
     confirmations = ConfirmationService(uow_factory=uow_factory)
     session = sessions.create_session(genre="fantasy")

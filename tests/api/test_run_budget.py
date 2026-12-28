@@ -11,10 +11,13 @@ import pytest
 from apps.api.main import (
     DEFAULT_AGENT_MAX_STEPS,
     DEFAULT_AGENT_TOTAL_TIMEOUT_SECONDS,
+    DEFAULT_AGENT_MAX_WRITE_PROPOSALS,
     DEFAULT_TURN_RESERVATION_LEASE_SECONDS,
     TURN_SUBMISSION_MARGIN_SECONDS,
+    build_tool_budgets,
     build_runtime_budget,
     read_lease_seconds,
+    read_non_negative_int,
     read_positive_float,
     read_positive_int,
 )
@@ -88,3 +91,40 @@ def test_an_invalid_lease_is_refused(monkeypatch):
     monkeypatch.setenv("TURN_RESERVATION_LEASE_SECONDS", "0")
     with pytest.raises(ValueError, match="TURN_RESERVATION_LEASE_SECONDS"):
         read_lease_seconds()
+
+
+def test_the_tool_budget_follows_the_behaviour_that_always_was(monkeypatch):
+    monkeypatch.delenv("AGENT_MAX_READ_TOOL_CALLS", raising=False)
+    monkeypatch.delenv("AGENT_MAX_WRITE_PROPOSALS", raising=False)
+    # The read budget follows the step budget, and a turn proposes one
+    # change to the world.
+    assert build_tool_budgets(4) == (4, DEFAULT_AGENT_MAX_WRITE_PROPOSALS)
+    assert build_tool_budgets(8) == (8, DEFAULT_AGENT_MAX_WRITE_PROPOSALS)
+
+
+def test_the_environment_can_allocate_the_tool_budget(monkeypatch):
+    monkeypatch.setenv("AGENT_MAX_READ_TOOL_CALLS", "12")
+    monkeypatch.setenv("AGENT_MAX_WRITE_PROPOSALS", "2")
+    assert build_tool_budgets(4) == (12, 2)
+
+
+def test_a_write_budget_of_zero_is_allowed(monkeypatch):
+    """A deployment may run an Agent that may not touch the world."""
+    monkeypatch.setenv("AGENT_MAX_WRITE_PROPOSALS", "0")
+    assert read_non_negative_int("AGENT_MAX_WRITE_PROPOSALS", default=1, upper=64) == 0
+
+
+@pytest.mark.parametrize("value", ["-1", "65", "abc", "2.5"])
+def test_an_invalid_tool_budget_is_refused(monkeypatch, value):
+    monkeypatch.setenv("AGENT_MAX_READ_TOOL_CALLS", value)
+    with pytest.raises(ValueError, match="AGENT_MAX_READ_TOOL_CALLS"):
+        read_non_negative_int("AGENT_MAX_READ_TOOL_CALLS", default=4, upper=64)
+
+
+def test_the_app_runs_with_the_tool_budget_the_environment_names(monkeypatch):
+    monkeypatch.setenv("AGENT_MAX_READ_TOOL_CALLS", "6")
+    monkeypatch.setenv("AGENT_MAX_WRITE_PROPOSALS", "0")
+    app = create_app()
+    runtime = app.state.runtime_factory()
+    assert runtime.read_tool_budget == 6
+    assert runtime.write_tool_budget == 0

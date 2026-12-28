@@ -75,6 +75,8 @@ class AgentRuntime:
         *,
         max_steps: int = 4,
         max_tool_calls: int | None = None,
+        read_tool_budget: int | None = None,
+        write_tool_budget: int | None = None,
         total_timeout_seconds: float = 30.0,
         policy: PolicyContext | None = None,
         system_prompt: str | None = None,
@@ -84,6 +86,13 @@ class AgentRuntime:
         self.registry = registry
         self.max_steps = max_steps
         self.max_tool_calls = max_tool_calls if max_tool_calls is not None else max_steps
+        # The tool budget is not one pool any more.  A read answers a
+        # question and a write proposes a change to the world, so they
+        # are counted against quotas of their own: a deployment may
+        # give the cheap tool plenty of room and the costly one very
+        # little.  The defaults are the behaviour that always was.
+        self.read_tool_budget = read_tool_budget if read_tool_budget is not None else self.max_tool_calls
+        self.write_tool_budget = write_tool_budget if write_tool_budget is not None else 1
         self.total_timeout_seconds = total_timeout_seconds
         self.policy = policy or PolicyContext()
         self.system_prompt = system_prompt
@@ -107,6 +116,11 @@ class AgentRuntime:
         # result.  A call that can change the world is never answered
         # from the cache, and it clears the cache.
         read_cache: Dict[str, ToolResult] = {}
+        # The budget of each risk level is spent as the turn goes.  A
+        # write is counted when it produces a proposal, because a write
+        # that changed nothing costs the world nothing.
+        read_budget_spent = 0
+        write_budget_spent = 0
         for _ in range(self.max_steps):
             remaining = self.total_timeout_seconds - (time.monotonic() - started)
             if remaining <= 0:
@@ -166,6 +180,30 @@ class AgentRuntime:
                     definition = self.registry.get(model_call.name)
                     attempt.name = definition.name
                     attempt.risk_level = definition.risk_level
+                    is_write = definition.risk_level == "write"
+                    budget = self.write_tool_budget if is_write else self.read_tool_budget
+                    spent = write_budget_spent if is_write else read_budget_spent
+                    if spent >= budget:
+                        # The quota of this risk level is used up.  The
+                        # turn ends with a reason of its own, so the
+                        # caller can tell it apart from a turn that ran
+                        # out of steps.
+                        return self._failed(outcome, TerminationReason.TOOL_BUDGET_EXHAUSTED, AgentError(
+                            "tool_budget_exhausted",
+                            "runtime",
+                            f"{definition.risk_level} tool budget exhausted: {spent}/{budget}",
+                            details={
+                                "tool": definition.name,
+                                "tool_call_id": model_call.id,
+                                "risk_level": definition.risk_level,
+                                "budget": budget,
+                                "spent": spent,
+                                "read_tool_budget": self.read_tool_budget,
+                                "write_tool_budget": self.write_tool_budget,
+                            },
+                        ), attempt=attempt)
+                    if not is_write:
+                        read_budget_spent += 1
                     arguments = json.loads(model_call.arguments_raw or "{}")
                     if not isinstance(arguments, dict):
                         raise ValueError("tool arguments must be an object")
@@ -199,6 +237,7 @@ class AgentRuntime:
                         # answers to the same question.
                         read_cache.clear()
                     if definition.requires_confirmation and result.ok:
+                        write_budget_spent += 1
                         run.state = RunState.AWAITING_CONFIRMATION
                         events.append(self._event(run, "confirmation_required", confirmation_id=result.data.get("proposal", {}).get("confirmation_id")))
                         outcome.confirmation = result.data.get("proposal")

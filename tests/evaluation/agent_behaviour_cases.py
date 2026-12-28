@@ -80,6 +80,9 @@ class Scenario:
     #: Scenarios that submit the same request twice measure the cost of
     #: an idempotency key instead of the cost of a turn.
     repeated_key: Optional[str] = None
+    #: The tool budgets the runtime runs with.  An empty mapping is the
+    #: budget the runtime has always used.
+    runtime_budget: Dict[str, int] = field(default_factory=dict)
 
 
 SCENARIOS: Tuple[Scenario, ...] = (
@@ -238,6 +241,25 @@ SCENARIOS: Tuple[Scenario, ...] = (
             audit_calls=2,
             cached_tool_calls=1,
         ),
+    ),
+    Scenario(
+        id="the_tool_budget_is_spent_with_a_reason_of_its_own",
+        title="工具预算用完时以具名原因结束",
+        proves="某一类工具的额度用完时，回合以自己的原因结束，而不是含糊地说步数用完。",
+        responses=(
+            ModelResponse(tool_calls=[_query_call("call-read-1", entity_name="aurelia")]),
+            ModelResponse(tool_calls=[_query_call("call-read-2", entity_name="moon_gate")]),
+            ModelResponse(content="The hall is empty."),
+        ),
+        expect=Expectation(
+            state="failed",
+            termination_reason="tool_budget_exhausted",
+            model_calls=2,
+            tools=("query_world_state",),
+            error_code="tool_budget_exhausted",
+            audit_calls=2,
+        ),
+        runtime_budget={"read_tool_budget": 1},
     ),
     Scenario(
         id="one_key_costs_one_model_call",

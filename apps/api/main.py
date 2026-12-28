@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
@@ -34,6 +35,7 @@ from src.retrieval.bootstrap import build_retriever_from_env
 from src.retrieval.ingestion import LoreIngestionService
 from src.retrieval.publication import LoreSearchService, PublishedVersions
 from src.retrieval.retriever import LoreRetriever
+from src.utils.env_file import load_env_file, project_env_file
 from src.utils.failures import safe_reason
 
 from .schemas import (
@@ -63,6 +65,13 @@ DEFAULT_AGENT_MAX_STEPS = 4
 DEFAULT_AGENT_TOTAL_TIMEOUT_SECONDS = 180.0
 MAX_AGENT_MAX_STEPS = 32
 MAX_AGENT_TOTAL_TIMEOUT_SECONDS = 600.0
+#: The tool budget is allocated per risk level.  The defaults are the
+#: behaviour that always was: a read answers a question, a write
+#: proposes one change to the world, and a turn proposes one change.
+#: The read budget follows the step budget unless the environment
+#: names one of its own.
+DEFAULT_AGENT_MAX_WRITE_PROPOSALS = 1
+MAX_AGENT_TOOL_BUDGET = 64
 
 #: The time the request still needs after the model budget is spent:
 #: writing the run, the messages and the proposal.
@@ -174,6 +183,24 @@ def read_positive_float(name: str, *, default: float, upper: float) -> float:
     return value
 
 
+def read_non_negative_int(name: str, *, default: int, upper: int) -> int:
+    """Return a non-negative integer from the environment.
+
+    Zero is allowed here because a budget of zero is a decision, not a
+    mistake: a deployment may run an Agent that may not write the world.
+    """
+    raw = os.getenv(name, "").strip()
+    if not raw:
+        return default
+    try:
+        value = int(raw)
+    except ValueError as exc:
+        raise ValueError(f"{name} must be an integer, got {raw!r}") from exc
+    if value < 0 or value > upper:
+        raise ValueError(f"{name} must be between 0 and {upper}, got {value}")
+    return value
+
+
 def read_lease_seconds() -> float:
     """Return the reservation lease the environment asks for."""
     raw = os.getenv("TURN_RESERVATION_LEASE_SECONDS", "").strip()
@@ -222,13 +249,45 @@ def build_runtime_budget() -> tuple[int, float]:
     return max_steps, total_timeout
 
 
+def build_tool_budgets(max_steps: int) -> tuple[int, int]:
+    """Return the read and write budgets the API runs with.
+
+    The tool budget is not one pool: a read answers a question and a
+    write proposes a change to the world, so each risk level gets a
+    quota of its own.  A write budget of zero turns the Agent into a
+    reader that may not touch the world.
+    """
+    read_budget = read_non_negative_int(
+        "AGENT_MAX_READ_TOOL_CALLS",
+        default=max_steps,
+        upper=MAX_AGENT_TOOL_BUDGET,
+    )
+    write_budget = read_non_negative_int(
+        "AGENT_MAX_WRITE_PROPOSALS",
+        default=DEFAULT_AGENT_MAX_WRITE_PROPOSALS,
+        upper=MAX_AGENT_TOOL_BUDGET,
+    )
+    return read_budget, write_budget
+
+
 def create_app(
     *,
     model: AgentModel | None = None,
     database_url: str | None = None,
     create_schema: bool = False,
     retriever: Any | None = None,
+    env_file: Path | None = None,
 ) -> FastAPI:
+    """Build the API.
+
+    ``env_file`` is the repository's own environment file.  When it is
+    given, its settings are read into the process before the app is
+    built, so the service picks up the developer's configuration
+    without exporting it by hand.  The process environment still wins:
+    an exported variable is a deliberate override of the file.
+    """
+    if env_file is not None:
+        load_env_file(env_file)
     app = FastAPI(title="StoryWeaver API", version="1.1.0")
     model = model or _build_default_model()
     app.state.model = model
@@ -249,6 +308,7 @@ def create_app(
         app.state.storage_backend = "in_memory_demo"
 
     max_steps, total_timeout = build_runtime_budget()
+    read_budget, write_budget = build_tool_budgets(max_steps)
     lease = read_lease_seconds()
     prompt_enabled = read_runtime_prompt_enabled()
 
@@ -266,6 +326,8 @@ def create_app(
             model,
             registry,
             max_steps=max_steps,
+            read_tool_budget=read_budget,
+            write_tool_budget=write_budget,
             total_timeout_seconds=total_timeout,
             system_prompt=system_prompt,
             prompt_version=prompt_version,
@@ -472,4 +534,16 @@ def create_app(
     return app
 
 
-app = create_app()
+def __getattr__(name: str) -> Any:
+    """Build the ASGI app when the server asks for it.
+
+    The server is the one process that should read the developer's
+    environment file.  A test that imports this module must not
+    inherit the developer's provider configuration, so the file is
+    read here rather than when the module is imported.
+    """
+    if name != "app":
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    application = create_app(env_file=project_env_file())
+    globals()["app"] = application
+    return application
