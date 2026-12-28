@@ -74,7 +74,7 @@ StoryWeaver 是一个带长期世界状态、RAG 设定检索和人工确认闸�
 
 | 指标 | 数值 | 怎么来的 |
 | --- | --- | --- |
-| 离线回归 | 501 passed / 13 skipped | `python -m pytest -m "not model and not network" -q`；跳过的是需要真实 PostgreSQL、Qdrant 和可选 fastcoref 的用例 |
+| 离线回归 | 518 passed / 13 skipped | `python -m pytest -m "not model and not network" -q`；跳过的是需要真实 PostgreSQL、Qdrant 和可选 fastcoref 的用例 |
 | 架构门禁 | 10 道 | `python -m pytest tests/architecture -q`：依赖方向、框架归属、跨包私有名、唯一实现、游离模块、嵌套检出 |
 | 行为评测 | 11 个场景，100% 通过 | `python -m tests.evaluation.agent_behaviour_runner` |
 | CI 作业 | 7 个 | 轻量平台门禁、端到端演示与行为评测、传统游戏门禁、迁移、真实 PostgreSQL、真实 Qdrant、手动触发的真实模型冒烟 |

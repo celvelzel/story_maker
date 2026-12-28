@@ -33,14 +33,19 @@ def test_the_app_runs_with_the_budget_the_environment_names(monkeypatch):
 
 def test_the_defaults_are_the_ones_the_runtime_always_used():
     assert DEFAULT_AGENT_MAX_STEPS == 4
-    assert DEFAULT_AGENT_TOTAL_TIMEOUT_SECONDS == 30.0
+    # The timeout was raised from 30 to 180 seconds: a measured turn on a
+    # real reasoning model took 97 seconds over three model calls, and
+    # the shorter budget ended those turns with `total_timeout` before
+    # the model could answer.
+    assert DEFAULT_AGENT_TOTAL_TIMEOUT_SECONDS == 180.0
+    assert DEFAULT_TURN_RESERVATION_LEASE_SECONDS == 240.0
 
 
 def test_an_environment_without_a_budget_keeps_the_defaults(monkeypatch):
     monkeypatch.delenv("AGENT_MAX_STEPS", raising=False)
     monkeypatch.delenv("AGENT_TOTAL_TIMEOUT_SECONDS", raising=False)
     monkeypatch.delenv("TURN_RESERVATION_LEASE_SECONDS", raising=False)
-    assert build_runtime_budget() == (4, 30.0)
+    assert build_runtime_budget() == (4, 180.0)
 
 
 def test_the_environment_can_raise_the_budget(monkeypatch):

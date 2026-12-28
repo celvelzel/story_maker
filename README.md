@@ -83,6 +83,10 @@ export OPENAI_API_KEY=<your key>
 export OPENAI_MODEL=auto/glm-5.3-flash
 ```
 
+Those three variables may also live in the `.env` file at the repository root: the demo script reads it,
+and an exported variable wins over the file (an export is a deliberate override).
+`uvicorn` reads the process environment only, so a deployment should inject the variables itself.
+
 The live mode **never falls back to the offline demo model**: if the provider cannot be built, it reports the failure instead of pretending the run succeeded.
 
 The run budget is configurable too. The defaults are the ones the platform has always used, so an environment that names nothing behaves exactly as before:
@@ -90,8 +94,8 @@ The run budget is configurable too. The defaults are the ones the platform has a
 | Variable | Default | Meaning |
 | --- | --- | --- |
 | `AGENT_MAX_STEPS` | `4` | How many model calls one turn may make |
-| `AGENT_TOTAL_TIMEOUT_SECONDS` | `30` | The model-and-tool budget of one turn, in seconds |
-| `TURN_RESERVATION_LEASE_SECONDS` | `120` | The idempotency reservation lease, in seconds |
+| `AGENT_TOTAL_TIMEOUT_SECONDS` | `180` | The model-and-tool budget of one turn, in seconds |
+| `TURN_RESERVATION_LEASE_SECONDS` | `240` | The idempotency reservation lease, in seconds |
 
 The total budget has to stay shorter than the lease. The app refuses to start otherwise, because a lease that expires mid-run would break the guarantee that one idempotency key costs one model call. The full contract is in the [platform contract](docs/api/platform-contract.md).
 

@@ -55,7 +55,12 @@ DEFAULT_API_MODEL = "gpt-4o-mini"
 #: the runtime has always used, so an environment that names nothing
 #: behaves exactly as before.
 DEFAULT_AGENT_MAX_STEPS = 4
-DEFAULT_AGENT_TOTAL_TIMEOUT_SECONDS = 30.0
+#: The budget a turn gets when the environment names none.  It has to
+#: fit inside the reservation lease, and it has to be long enough for a
+#: real model: one measured turn on a reasoning model took 97 seconds
+#: over three model calls, and a 30 second budget ended those turns
+#: with `total_timeout` before the model could answer.
+DEFAULT_AGENT_TOTAL_TIMEOUT_SECONDS = 180.0
 MAX_AGENT_MAX_STEPS = 32
 MAX_AGENT_TOTAL_TIMEOUT_SECONDS = 600.0
 
@@ -82,7 +87,9 @@ ERROR_STATUS = {
 }
 
 #: Default for the reservation lease.  The environment may raise it.
-DEFAULT_TURN_RESERVATION_LEASE_SECONDS = 120.0
+#: It has to stay longer than the run budget plus the submission
+#: margin, so it moves with the budget.
+DEFAULT_TURN_RESERVATION_LEASE_SECONDS = 240.0
 
 
 class LocalDemoModel:

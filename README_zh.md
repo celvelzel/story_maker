@@ -80,6 +80,10 @@ export OPENAI_API_KEY=<你的密钥>
 export OPENAI_MODEL=auto/glm-5.3-flash
 ```
 
+这三个变量也可以写在仓库根目录的 `.env` 里：演示脚本会读它，
+已经导出的环境变量优先（导出是对文件的显式覆盖）。用 `uvicorn` 直接起服务时
+只读进程环境变量，部署场景请用环境变量或容器编排注入。
+
 live 模式**不会退回离线演示模型**：如果提供方建不起来，它会报错退出，而不是伪装成跑通了。
 
 回合预算也可以调。默认值与之前一致，不设就是原行为：
@@ -87,8 +91,8 @@ live 模式**不会退回离线演示模型**：如果提供方建不起来，�
 | 变量 | 缺省 | 含义 |
 | --- | --- | --- |
 | `AGENT_MAX_STEPS` | `4` | 一个回合最多调用模型几次 |
-| `AGENT_TOTAL_TIMEOUT_SECONDS` | `30` | 一个回合的模型与工具总预算（秒） |
-| `TURN_RESERVATION_LEASE_SECONDS` | `120` | 幂等占位的租期（秒） |
+| `AGENT_TOTAL_TIMEOUT_SECONDS` | `180` | 一个回合的模型与工具总预算（秒） |
+| `TURN_RESERVATION_LEASE_SECONDS` | `240` | 幂等占位的租期（秒） |
 
 总预算必须短于占位租期，否则装配时直接拒绝启动——租期在运行途中过期会破坏
 "同一个键只花一次模型调用"的保证。完整契约见[平台契约](docs/api/platform-contract.md)。
