@@ -5,6 +5,11 @@
 
 ## [未发布]
 
+### 修复
+- CI 的 legacy 作业没装 pyvis，知识图谱可视化退回静态页，导致可视化契约的 3 个用例失败。
+  pyvis 只在 `requirements.txt` 里，legacy 作业只装了 `requirements-api.txt` 与 streamlit，
+  现在该作业补装与 `requirements.txt` 相同下界的 pyvis。
+
 ### 新增
 - 工具预算按风险级别分开：读调用和写提议各有自己的额度，额度用完时回合以具名终止原因
   `tool_budget_exhausted` 结束，不再借用 `max_steps`。缺省值与从前一致（读额度跟随步数上限，
