@@ -5,7 +5,7 @@ import hashlib
 import json
 from datetime import datetime, timezone
 from enum import StrEnum
-from typing import Any, Dict, List, Mapping, Optional
+from typing import Any, Dict, List, Mapping, Optional, Sequence
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -70,6 +70,24 @@ class ModelToolCall(BaseModel):
     id: str = Field(min_length=1, max_length=160)
     name: str = Field(min_length=1, max_length=120)
     arguments_raw: str = "{}"
+
+
+def openai_tool_calls(calls: Sequence[ModelToolCall]) -> List[Dict[str, Any]]:
+    """Return the tool calls in the shape the chat completion API expects.
+
+    The provider only accepts a tool result when it can see the assistant
+    turn that asked for the call, and each result must name the call it
+    answers.  Both rules are the provider's protocol, not a local
+    convention, so the conversion lives in one place.
+    """
+    return [
+        {
+            "id": call.id,
+            "type": "function",
+            "function": {"name": call.name, "arguments": call.arguments_raw or "{}"},
+        }
+        for call in calls
+    ]
 
 
 class ModelResponse(BaseModel):

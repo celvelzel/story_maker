@@ -19,18 +19,18 @@ python -m tests.evaluation.agent_behaviour_runner
 
 | 指标 | 数值 |
 | --- | --- |
-| 场景数 | 10 |
-| 通过 | 10 |
+| 场景数 | 11 |
+| 通过 | 11 |
 | 通过率 | 100.0% |
 | 工具选择正确率 | 100.0% |
 | 写权限策略遵守率 | 100.0% |
-| 平均模型调用次数 | 1.4 |
+| 平均模型调用次数 | 1.455 |
 
 终止原因分布：
 
 | 终止原因 | 场景数 |
 | --- | --- |
-| `final_answer` | 3 |
+| `final_answer` | 4 |
 | `invalid_arguments` | 1 |
 | `max_steps` | 1 |
 | `model_error` | 1 |
@@ -50,6 +50,7 @@ python -m tests.evaluation.agent_behaviour_runner
 | `invalid_arguments_are_reported` | 非法 JSON 的参数不会到达工具。 | 通过 |
 | `model_failure_is_reported` | 模型服务商错误以客户端可处理的原因结束回合。 | 通过 |
 | `the_step_budget_is_enforced` | 不断调工具的 Agent 会被运行时断掉。 | 通过 |
+| `the_tool_result_is_answered_to_the_model` | 工具结果带着它回答的那次调用回到模型，模型据此给出终答。 | 通过 |
 | `one_key_costs_one_model_call` | 重复请求重放已存的回合，不会再付一次模型的钱。 | 通过 |
 
 ## 这个评测不测什么

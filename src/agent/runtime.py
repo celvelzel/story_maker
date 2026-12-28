@@ -9,7 +9,17 @@ from datetime import datetime
 from typing import Any, Dict, List, Sequence
 from uuid import uuid4
 
-from .contracts import AgentErrorObject, AgentRun, ModelResponse, RunState, TerminationReason, ToolCall, ToolResult, utc_now
+from .contracts import (
+    AgentErrorObject,
+    AgentRun,
+    ModelResponse,
+    RunState,
+    TerminationReason,
+    ToolCall,
+    ToolResult,
+    openai_tool_calls,
+    utc_now,
+)
 from .errors import AgentError
 from .model import AgentModel
 from .policies import PolicyContext
@@ -63,10 +73,10 @@ class AgentRuntime:
         self.total_timeout_seconds = total_timeout_seconds
         self.policy = policy or PolicyContext()
 
-    def run(self, *, session_id: str, user_input: str, tool_context: ToolContext, recent_messages: Sequence[Dict[str, str]] = ()) -> RuntimeResult:
+    def run(self, *, session_id: str, user_input: str, tool_context: ToolContext, recent_messages: Sequence[Dict[str, Any]] = ()) -> RuntimeResult:
         run = AgentRun(run_id=tool_context.run_id or str(uuid4()), session_id=session_id, trace_id=tool_context.trace_id or str(uuid4()), max_steps=self.max_steps)
         started = time.monotonic()
-        messages: List[Dict[str, str]] = list(recent_messages) + [{"role": "user", "content": user_input}]
+        messages: List[Dict[str, Any]] = list(recent_messages) + [{"role": "user", "content": user_input}]
         outcome = RuntimeResult(run, events=[self._event(run, "run_started")])
         events = outcome.events
         tool_calls_used = 0
@@ -95,6 +105,15 @@ class AgentRuntime:
                 return outcome
             if not response.tool_calls:
                 return self._failed(outcome, TerminationReason.MODEL_ERROR, AgentError("missing_final_text", "model_call", "Model returned neither text nor tools"))
+            # The provider only accepts a tool result when it can see the
+            # assistant turn that asked for the call.  The turn is added
+            # before the first tool runs, and it carries every call the
+            # model proposed.
+            messages.append({
+                "role": "assistant",
+                "content": response.content or "",
+                "tool_calls": openai_tool_calls(response.tool_calls),
+            })
             for model_call in response.tool_calls:
                 if tool_calls_used >= self.max_tool_calls:
                     return self._failed(outcome, TerminationReason.MAX_STEPS, AgentError("max_steps", "runtime", "Maximum Agent tool calls exceeded"))
@@ -125,7 +144,11 @@ class AgentRuntime:
                         events.append(self._event(run, "confirmation_required", confirmation_id=result.data.get("proposal", {}).get("confirmation_id")))
                         outcome.confirmation = result.data.get("proposal")
                         return outcome
-                    messages.append({"role": "tool", "content": result.model_dump_json()})
+                    messages.append({
+                        "role": "tool",
+                        "tool_call_id": call.id,
+                        "content": result.model_dump_json(),
+                    })
                 except json.JSONDecodeError:
                     return self._failed(outcome, TerminationReason.INVALID_ARGUMENTS, AgentError("invalid_arguments", "tool_validation", "Tool arguments are not valid JSON"), attempt=attempt)
                 except FutureTimeoutError:

@@ -48,6 +48,9 @@ class Observation:
     approval_error: Optional[str] = None
     audit_calls: int = 0
     replayed_same_run: Optional[bool] = None
+    #: Whether the second request carries the assistant turn that asked
+    #: for the tool and the identifier of the call it answers.
+    tool_result_answered: Optional[bool] = None
 
 
 @dataclass
@@ -128,6 +131,17 @@ def _observe(scenario: Scenario) -> Observation:
         )
         observation.replayed_same_run = replay["run_id"] == payload["run_id"]
 
+    if len(model.calls) > 1:
+        second_request = model.calls[1][0]
+        assistant_turns = [message for message in second_request if message.get("role") == "assistant"]
+        tool_messages = [message for message in second_request if message.get("role") == "tool"]
+        observation.tool_result_answered = bool(
+            assistant_turns
+            and assistant_turns[-1].get("tool_calls")
+            and tool_messages
+            and all(message.get("tool_call_id") for message in tool_messages)
+        )
+
     return observation
 
 
@@ -168,6 +182,8 @@ def _differences(expect: Expectation, observed: Observation) -> List[str]:
         )
     if observed.replayed_same_run is not None and not observed.replayed_same_run:
         differences.append("the repeated key did not replay the stored run")
+    if observed.tool_result_answered is False:
+        differences.append("the tool result was not answered to the model")
     return differences
 
 

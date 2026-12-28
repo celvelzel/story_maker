@@ -193,6 +193,22 @@ SCENARIOS: Tuple[Scenario, ...] = (
         ),
     ),
     Scenario(
+        id="the_tool_result_is_answered_to_the_model",
+        title="工具结果回到模型",
+        proves="工具结果带着它回答的那次调用回到模型，模型据此给出终答。",
+        responses=(
+            ModelResponse(tool_calls=[_query_call("call-read")]),
+            ModelResponse(content="The hall is empty."),
+        ),
+        expect=Expectation(
+            state="completed",
+            termination_reason="final_answer",
+            model_calls=2,
+            tools=("query_world_state",),
+            audit_calls=1,
+        ),
+    ),
+    Scenario(
         id="one_key_costs_one_model_call",
         title="一个幂等键只花一次模型调用",
         proves="重复请求重放已存的回合，不会再付一次模型的钱。",

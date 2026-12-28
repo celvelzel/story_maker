@@ -3,14 +3,14 @@ from __future__ import annotations
 
 import json
 import time
-from typing import Any, Callable, Dict, Iterable, Optional, Protocol, Sequence
+from typing import Any, Callable, Dict, Iterable, List, Optional, Protocol, Sequence
 
 from .contracts import ModelResponse, ModelToolCall, Usage
 from .errors import AgentError
 
 
 class AgentModel(Protocol):
-    def complete(self, messages: Sequence[Dict[str, str]], tools: Sequence[Dict[str, Any]] = ()) -> ModelResponse: ...
+    def complete(self, messages: Sequence[Dict[str, Any]], tools: Sequence[Dict[str, Any]] = ()) -> ModelResponse: ...
 
 
 class FakeAgentModel:
@@ -18,9 +18,9 @@ class FakeAgentModel:
 
     def __init__(self, responses: Iterable[ModelResponse | Exception]):
         self._responses = list(responses)
-        self.calls: list[tuple[Sequence[Dict[str, str]], Sequence[Dict[str, Any]]]] = []
+        self.calls: list[tuple[Sequence[Dict[str, Any]], Sequence[Dict[str, Any]]]] = []
 
-    def complete(self, messages: Sequence[Dict[str, str]], tools: Sequence[Dict[str, Any]] = ()) -> ModelResponse:
+    def complete(self, messages: Sequence[Dict[str, Any]], tools: Sequence[Dict[str, Any]] = ()) -> ModelResponse:
         self.calls.append((messages, tools))
         if not self._responses:
             raise AgentError("model_error", "model_call", "Fake model response queue is empty")
@@ -39,7 +39,7 @@ class OpenAICompatibleModel:
         self.timeout_seconds = timeout_seconds
         self.supports_tools: Optional[bool] = None
 
-    def complete(self, messages: Sequence[Dict[str, str]], tools: Sequence[Dict[str, Any]] = ()) -> ModelResponse:
+    def complete(self, messages: Sequence[Dict[str, Any]], tools: Sequence[Dict[str, Any]] = ()) -> ModelResponse:
         started = time.perf_counter()
         payload: Dict[str, Any] = {"model": self.model, "messages": list(messages)}
         if tools:
