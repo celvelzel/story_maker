@@ -6,7 +6,7 @@ import logging
 
 import pytest
 
-from src.utils.api_client import LLMClient
+from src.utils.api_client import LLMClient, resolve_api_target
 from src.utils.failures import safe_reason
 
 SECRET = "SECRET-PROMPT-MARKER"
@@ -104,4 +104,12 @@ def test_the_local_client_asks_for_the_local_model():
     cloud = LLMClient(client_type="api")
 
     assert local._model_name() == local._settings.OPENAI_MODEL
-    assert cloud._model_name() == (cloud._settings.MIMO_MODEL or cloud._settings.OPENAI_MODEL)
+    # The cloud client resolves its settings as one group, so the model
+    # it asks for belongs to the group whose address is in use.  When no
+    # Mimo address is configured, that is the OpenAI group -- asking the
+    # Mimo provider for the Mimo model name against another provider's
+    # address is exactly what the group rule exists to prevent.
+    target = resolve_api_target(cloud._settings)
+    assert cloud._model_name() == target.model
+    if not target.base_url.startswith("https://api.xiaomimimo.com"):
+        assert cloud._model_name() == cloud._settings.OPENAI_MODEL
