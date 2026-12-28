@@ -102,6 +102,11 @@ class AgentRuntime:
         outcome = RuntimeResult(run, events=[self._event(run, "run_started")])
         events = outcome.events
         tool_calls_used = 0
+        # Read-only calls with the same arguments answer the same
+        # question, so the second one is answered from the first one's
+        # result.  A call that can change the world is never answered
+        # from the cache, and it clears the cache.
+        read_cache: Dict[str, ToolResult] = {}
         for _ in range(self.max_steps):
             remaining = self.total_timeout_seconds - (time.monotonic() - started)
             if remaining <= 0:
@@ -166,6 +171,18 @@ class AgentRuntime:
                         raise ValueError("tool arguments must be an object")
                     call = ToolCall(id=model_call.id, name=model_call.name, arguments=arguments, risk_level=definition.risk_level, retryable=definition.retryable, timeout_seconds=definition.timeout_seconds)
                     attempt.argument_names = tuple(sorted(definition.input_model.model_fields.keys() & arguments.keys()))
+                    cache_key = None
+                    if definition.risk_level == "read":
+                        cache_key = f"{definition.name}:{json.dumps(arguments, sort_keys=True, ensure_ascii=False)}"
+                        cached = read_cache.get(cache_key)
+                        if cached is not None:
+                            result = cached.model_copy(update={"tool_call_id": call.id, "elapsed_ms": 0.0})
+                            outcome.tool_results.append(result)
+                            attempt.finish(ok=result.ok, elapsed_ms=0.0, error=result.error)
+                            attempt.outcome["cached"] = True
+                            events.append(self._event(run, "tool_result", tool=call.name, tool_call_id=call.id, ok=result.ok, elapsed_ms=0.0, cached=True))
+                            messages.append({"role": "tool", "tool_call_id": call.id, "content": result.model_dump_json()})
+                            continue
                     remaining = self.total_timeout_seconds - (time.monotonic() - started)
                     if remaining <= 0:
                         return self._failed(outcome, TerminationReason.TOTAL_TIMEOUT, AgentError("total_timeout", "tool_execute", "Run deadline exceeded before tool execution"), attempt=attempt)
@@ -174,6 +191,13 @@ class AgentRuntime:
                     outcome.tool_results.append(result)
                     attempt.finish(ok=result.ok, elapsed_ms=result.elapsed_ms, error=result.error)
                     events.append(self._event(run, "tool_result", tool=call.name, tool_call_id=call.id, ok=result.ok, elapsed_ms=result.elapsed_ms))
+                    if cache_key is not None:
+                        read_cache[cache_key] = result
+                    else:
+                        # A write may have changed what a read would
+                        # return, so the cached reads are no longer
+                        # answers to the same question.
+                        read_cache.clear()
                     if definition.requires_confirmation and result.ok:
                         run.state = RunState.AWAITING_CONFIRMATION
                         events.append(self._event(run, "confirmation_required", confirmation_id=result.data.get("proposal", {}).get("confirmation_id")))
