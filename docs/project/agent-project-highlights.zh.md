@@ -8,6 +8,23 @@
 StoryWeaver 是一个带长期世界状态、RAG 设定检索和人工确认闸门的单 Agent 叙事系统。
 它的工程重点不是"能生成故事"，而是**让 Agent 的每一次行为都可审计、可重放、可拒绝**。
 
+## 可以直接写进简历的四条
+
+1. 设计并实现面向叙事任务的**单 Agent 运行时**：有限工具调用循环，带步数、工具次数与超时预算，
+   以及一套具名的终止原因（`final_answer` / `max_steps` / `unknown_tool` / `model_error` /
+   `tool_timeout` …）；通过 FastAPI + SSE + 脱敏 trace 暴露每一轮运行过程。
+2. 设计**回合级幂等协议**：幂等键在模型调用之前被占用，重复请求返回 `202` 并附带正在运行的
+   run，避免重复计费；同时区分"同键不同内容"（409）、"已知失败可重试"与"结果不明不自动重跑"
+   （409）三类情况，用并发测试证明同一请求只触发一次模型调用。
+3. 把 Agent 的**写权限与世界观词表分离**，所有世界写入都经人工确认、提案哈希校验与乐观版本
+   检查；RAG 侧以文档表作为可见性的唯一权威，向量索引只作为投影。
+4. 以**机器可执行的契约治理架构**（10 道门禁：依赖方向、框架归属、唯一实现、游离模块等），
+   并建立离线可复现的 **Agent 行为评测**（10 个场景：工具选择、写策略、步数预算、失败归因、
+   幂等成本）与一条命令跑通的端到端演示。
+
+不要写进简历的话：这个项目**没有**多 Agent 编排，**没有**登录与多用户权限，行为评测**不包含**
+故事文笔指标（那部分由另一套评测脚本负责）。
+
 ## 系统组成
 
 ```
@@ -57,10 +74,10 @@ StoryWeaver 是一个带长期世界状态、RAG 设定检索和人工确认闸�
 
 | 指标 | 数值 | 怎么来的 |
 | --- | --- | --- |
-| 离线回归 | 448 passed / 13 skipped | `python -m pytest -m "not model and not network" -q`；跳过的是需要真实 PostgreSQL、Qdrant 和可选 fastcoref 的用例 |
+| 离线回归 | 450 passed / 13 skipped | `python -m pytest -m "not model and not network" -q`；跳过的是需要真实 PostgreSQL、Qdrant 和可选 fastcoref 的用例 |
 | 架构门禁 | 10 道 | `python -m pytest tests/architecture -q`：依赖方向、框架归属、跨包私有名、唯一实现、游离模块、嵌套检出 |
 | 行为评测 | 10 个场景，100% 通过 | `python -m tests.evaluation.agent_behaviour_runner` |
-| CI 作业 | 5 个 | 轻量平台门禁、传统游戏门禁、迁移、真实 PostgreSQL、真实 Qdrant；另有 `demo` 作业跑端到端演示 |
+| CI 作业 | 6 个 | 轻量平台门禁、端到端演示与行为评测、传统游戏门禁、迁移、真实 PostgreSQL、真实 Qdrant |
 | 数据库 | Alembic 到 `0006_sqlite_session_keys` | 空库迁移、带数据升级、旧幂等约束收敛，各有回归用例 |
 
 数字来自 2026-12-28 的一次完整本地运行；CI 的作业与命令见 `.github/workflows/ci.yml`。
