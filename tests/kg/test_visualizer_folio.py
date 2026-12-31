@@ -207,6 +207,11 @@ class TestStaticFolioFallback:
         assert "located_at" in html_doc
         assert "#FAF8F1" in html_doc
 
+    def test_static_folio_renders_empty_change_state(self, monkeypatch):
+        monkeypatch.setattr(visualizer, "_vis_runtime", lambda: None)
+        html_doc = visualizer.render_kg_html(KnowledgeGraph().graph)
+        assert "<p class='kgs-empty'>图谱里还没有记录到回合变化。</p>" in html_doc
+
     def test_empty_graph_renders_empty_folio(self):
         html_doc = visualizer.render_kg_html(KnowledgeGraph().graph)
         payload = _folio_payload(html_doc)

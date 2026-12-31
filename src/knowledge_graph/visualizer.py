@@ -672,9 +672,12 @@ def _render_static(payload: Dict[str, Any]) -> str:
     )
 
     body = "".join(sections) or "<p class='kgs-empty'>还没有记录到实体——先在故事里行动，世界才会生长。</p>"
+    changes_html = "".join(change_sections) or (
+        "<p class='kgs-empty'>图谱里还没有记录到回合变化。</p>"
+    )
     changes_block = (
         "<section class='kgs-section'><h3>回合变化<span class='kgs-count'>已记录</span></h3>"
-        f"{''.join(change_sections) or '<p class=\"kgs-empty\">图谱里还没有记录到回合变化。</p>'}"
+        f"{changes_html}"
         "</section>"
     )
     table = (
