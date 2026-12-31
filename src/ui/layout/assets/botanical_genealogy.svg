@@ -1,0 +1,104 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 780" role="img" aria-labelledby="bgl-title bgl-desc">
+  <title id="bgl-title">A botanical genealogy engraving</title>
+  <desc id="bgl-desc">Three numbered story turns grow as linked nodes on a branching plant, joined by a vermilion thread.</desc>
+  <defs>
+    <g id="bgl-leaf">
+      <path d="M0 0 C-35 -22 -41 -67 0 -104 C41 -67 35 -22 0 0Z" fill="#103F34"/>
+      <path d="M0 -5 C-1 -34 -1 -65 0 -92" fill="none" stroke="#FAF8F1" stroke-width="1.45"/>
+      <path d="M-1 -20 C-9 -26 -16 -32 -22 -43 M-1 -37 C-10 -43 -17 -51 -23 -62 M-1 -55 C-8 -61 -14 -69 -18 -79 M-1 -20 C9 -27 16 -34 22 -44 M-1 -37 C10 -44 17 -52 23 -63 M-1 -55 C8 -62 14 -70 18 -80 M-1 -72 C5 -78 10 -84 13 -90 M-1 -72 C-5 -78 -9 -83 -12 -88" fill="none" stroke="#FAF8F1" stroke-width=".95" opacity=".72"/>
+    </g>
+    <g id="bgl-leaf-slim">
+      <path d="M0 0 C-21 -27 -22 -76 0 -118 C22 -76 21 -27 0 0Z" fill="#103F34"/>
+      <path d="M0 -6 C0 -42 0 -79 0 -106" fill="none" stroke="#FAF8F1" stroke-width="1.35"/>
+      <path d="M0 -23 C-8 -31 -13 -39 -16 -50 M0 -44 C-8 -52 -13 -60 -16 -71 M0 -64 C-6 -71 -10 -79 -12 -89 M0 -23 C8 -31 13 -39 16 -50 M0 -44 C8 -52 13 -60 16 -71 M0 -64 C6 -72 10 -80 12 -90" fill="none" stroke="#FAF8F1" stroke-width=".9" opacity=".68"/>
+    </g>
+    <g id="bgl-pod">
+      <path d="M0 0 C-25 -20 -27 -70 0 -96 C27 -70 25 -20 0 0Z" fill="#103F34"/>
+      <path d="M0 -7 C0 -34 0 -62 0 -84" fill="none" stroke="#FAF8F1" stroke-width="1.25"/>
+      <path d="M-14 -24 C-7 -30 7 -30 14 -24 M-18 -40 C-8 -47 8 -47 18 -40 M-17 -56 C-8 -63 8 -63 17 -56 M-11 -72 C-5 -76 5 -76 11 -72" fill="none" stroke="#FAF8F1" stroke-width=".9" opacity=".72"/>
+      <path d="M-6 0 C-9 -10 -8 -17 0 -20 C8 -17 9 -10 6 0" fill="#AD3925"/>
+    </g>
+    <g id="bgl-bloom">
+      <path d="M0 0 C-16 -13 -17 -30 -2 -37 C1 -29 1 -21 0 0Z" fill="#FAF8F1" stroke="#103F34" stroke-width="1.4"/>
+      <path d="M0 0 C14 -16 29 -15 34 0 C25 3 14 2 0 0Z" fill="#FAF8F1" stroke="#103F34" stroke-width="1.4"/>
+      <path d="M0 0 C16 14 15 30 1 36 C-3 26 -2 15 0 0Z" fill="#FAF8F1" stroke="#103F34" stroke-width="1.4"/>
+      <path d="M0 0 C-13 18 -29 19 -35 4 C-25 0 -14 -1 0 0Z" fill="#FAF8F1" stroke="#103F34" stroke-width="1.4"/>
+      <path d="M0 0 C-22 -4 -32 -16 -27 -30 C-16 -27 -7 -15 0 0Z" fill="#FAF8F1" stroke="#103F34" stroke-width="1.4"/>
+      <path d="M-3 -29 C-8 -36 -3 -42 2 -35 C8 -42 14 -35 8 -29 C12 -21 4 -19 2 -25 C-1 -19 -8 -22 -3 -29Z" fill="#103F34" opacity=".92"/>
+      <circle cx="1" cy="-28" r="3.2" fill="#AD3925"/>
+    </g>
+  </defs>
+
+  <g fill="none" stroke="#103F34" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M164 746 C238 740 398 752 482 743" stroke-width="1" opacity=".55"/>
+    <path d="M194 747 C206 738 214 736 226 735 M214 747 C224 741 232 739 240 739 M402 746 C414 738 427 737 440 738 M433 744 C443 740 451 739 460 738" stroke-width="1" opacity=".5"/>
+    <path d="M320 737 C319 675 330 609 320 548 C313 501 298 458 306 407 C312 367 333 329 339 286 C344 247 339 211 325 184 C315 163 308 143 311 119 C313 100 324 83 330 68" stroke-width="2.8"/>
+    <path d="M313 594 C278 566 241 527 210 497 C181 469 164 436 154 405" stroke-width="2"/>
+    <path d="M327 614 C370 585 410 545 438 506 C459 477 471 444 480 410" stroke-width="2"/>
+    <path d="M302 475 C275 448 241 415 218 385 C199 360 189 332 180 305" stroke-width="1.8"/>
+    <path d="M313 445 C346 421 377 395 400 365 C422 337 438 310 452 282" stroke-width="1.8"/>
+    <path d="M335 303 C302 288 271 265 251 239 C238 222 228 202 224 178" stroke-width="1.6"/>
+    <path d="M342 263 C370 242 399 216 420 188 C432 172 440 155 444 137" stroke-width="1.6"/>
+    <path d="M322 185 C294 169 274 147 262 120 M322 185 C347 168 369 149 381 124" stroke-width="1.35"/>
+    <path d="M210 497 C189 491 171 480 156 467 M241 530 C233 554 213 576 198 589 M438 506 C461 505 483 498 500 487 M405 553 C413 576 414 596 409 615 M218 385 C204 393 190 403 180 420 M400 365 C412 383 426 397 442 405 M251 239 C235 236 222 227 212 215 M420 188 C432 205 448 216 466 219" stroke-width="1.35"/>
+    <path d="M312 354 C281 342 256 347 230 382 C282 345 349 340 398 360 C423 387 456 429 476 458" stroke-width="2.2" stroke="#AD3925" pathLength="1" class="lineage-thread"/>
+    <path d="M306 409 C286 427 263 443 239 451 M320 548 C337 565 355 577 375 583 M306 407 C282 391 258 374 239 351" stroke-width="1.2" opacity=".72"/>
+    <path d="M330 68 C326 50 320 35 310 23 M330 68 C336 49 345 34 356 22" stroke-width="1.2"/>
+  </g>
+
+  <use href="#bgl-leaf" transform="translate(312 619) rotate(-66) scale(.78)"/>
+  <use href="#bgl-leaf" transform="translate(333 590) rotate(37) scale(.72)"/>
+  <use href="#bgl-leaf-slim" transform="translate(278 560) rotate(-57) scale(.69)"/>
+  <use href="#bgl-leaf" transform="translate(177 464) rotate(-79) scale(.72)"/>
+  <use href="#bgl-leaf-slim" transform="translate(152 406) rotate(-39) scale(.61)"/>
+  <use href="#bgl-leaf" transform="translate(388 568) rotate(58) scale(.68)"/>
+  <use href="#bgl-leaf-slim" transform="translate(454 479) rotate(59) scale(.64)"/>
+  <use href="#bgl-pod" transform="translate(495 487) rotate(73) scale(.54)"/>
+  <use href="#bgl-leaf" transform="translate(272 441) rotate(-61) scale(.65)"/>
+  <use href="#bgl-leaf-slim" transform="translate(192 331) rotate(-45) scale(.63)"/>
+  <use href="#bgl-leaf" transform="translate(364 410) rotate(51) scale(.63)"/>
+  <use href="#bgl-leaf-slim" transform="translate(446 294) rotate(44) scale(.62)"/>
+  <use href="#bgl-pod" transform="translate(468 219) rotate(77) scale(.43)"/>
+  <use href="#bgl-leaf" transform="translate(287 272) rotate(-49) scale(.55)"/>
+  <use href="#bgl-leaf-slim" transform="translate(383 236) rotate(46) scale(.55)"/>
+  <use href="#bgl-leaf" transform="translate(277 146) rotate(-50) scale(.49)"/>
+  <use href="#bgl-leaf" transform="translate(376 143) rotate(50) scale(.46)"/>
+  <use href="#bgl-leaf-slim" transform="translate(240 223) rotate(-34) scale(.46)"/>
+  <use href="#bgl-leaf" transform="translate(432 170) rotate(37) scale(.43)"/>
+  <use href="#bgl-pod" transform="translate(310 26) rotate(-22) scale(.34)"/>
+  <use href="#bgl-pod" transform="translate(356 26) rotate(23) scale(.34)"/>
+
+  <use href="#bgl-bloom" transform="translate(330 62) scale(.72)"/>
+  <use href="#bgl-bloom" transform="translate(224 174) rotate(24) scale(.55)"/>
+  <use href="#bgl-bloom" transform="translate(500 485) rotate(68) scale(.5)"/>
+
+  <g fill="#103F34">
+    <circle cx="320" cy="737" r="4.2"/>
+    <circle cx="211" cy="498" r="3.4"/>
+    <circle cx="341" cy="278" r="3"/>
+    <circle cx="326" cy="181" r="3"/>
+    <circle cx="380" cy="584" r="2.6"/>
+    <circle cx="181" cy="421" r="2.8"/>
+    <circle cx="443" cy="405" r="2.6"/>
+    <circle cx="212" cy="215" r="2.4"/>
+  </g>
+  <g fill="#AD3925">
+    <circle cx="198" cy="590" r="3.1"/>
+    <circle cx="410" cy="617" r="2.8"/>
+    <circle cx="239" cy="451" r="2.6"/>
+  </g>
+
+  <g class="bgl-node">
+    <circle cx="230" cy="382" r="18" fill="#FAF8F1" stroke="#103F34" stroke-width="1.8"/>
+    <text x="230" y="386" text-anchor="middle">01</text>
+  </g>
+  <g class="bgl-node bgl-node--accent">
+    <circle cx="398" cy="360" r="20" fill="#AD3925" stroke="#FAF8F1" stroke-width="2.2"/>
+    <circle cx="398" cy="360" r="22.5" fill="none" stroke="#AD3925" stroke-width="1"/>
+    <text x="398" y="364" text-anchor="middle">02</text>
+  </g>
+  <g class="bgl-node">
+    <circle cx="476" cy="458" r="18" fill="#FAF8F1" stroke="#103F34" stroke-width="1.8"/>
+    <text x="476" y="462" text-anchor="middle">03</text>
+  </g>
+</svg>

@@ -721,7 +721,7 @@ class KnowledgeGraph:
         """Return the graph as a self contained HTML page."""
         from .visualizer import render_kg_html
 
-        return render_kg_html(self.graph)
+        return render_kg_html(self.graph, current_turn=self._current_turn)
 
     # ── vocabulary ─────────────────────────────────────────
     @staticmethod
